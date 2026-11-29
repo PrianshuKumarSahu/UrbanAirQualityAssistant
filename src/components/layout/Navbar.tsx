@@ -45,45 +45,114 @@ export function Navbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
 
-  useEffect(() => {
-    // Check local demo session first for instant testing
-    if (typeof window !== 'undefined') {
-      const demoUser = localStorage.getItem('breathesafe_demo_user');
-      if (demoUser) {
-        try {
-          setUser(JSON.parse(demoUser));
-          return;
-        } catch {}
-      }
-    }
+  const checkUser = React.useCallback(async () => {
+    if (typeof window === 'undefined') return;
 
+    // 1. Check local demo user from localStorage
+    try {
+      const local = localStorage.getItem('breathesafe_demo_user');
+      if (local) {
+        const parsed = JSON.parse(local);
+        if (parsed?.name || parsed?.email) {
+          setUser({
+            name: parsed.name || 'Demo Family',
+            email: parsed.email || 'demo@breathesafe.org',
+          });
+          return;
+        }
+      }
+    } catch {}
+
+    // 2. Check cookie fallback
+    try {
+      const match = document.cookie.match(/breathesafe_demo_user=([^;]+)/);
+      if (match && match[1]) {
+        const parsed = JSON.parse(decodeURIComponent(match[1]));
+        if (parsed?.name || parsed?.email) {
+          setUser({
+            name: parsed.name || 'Demo Family',
+            email: parsed.email || 'demo@breathesafe.org',
+          });
+          return;
+        }
+      }
+    } catch {}
+
+    // 3. Check Supabase session
     try {
       const supabase = createBrowserClient();
-      supabase.auth.getUser().then(({ data }) => {
-        if (data?.user) {
+      const { data } = await supabase.auth.getUser();
+      if (data?.user) {
+        setUser({
+          name:
+            data.user.user_metadata?.full_name ||
+            data.user.email?.split('@')[0] ||
+            'User',
+          email: data.user.email || '',
+        });
+        return;
+      }
+    } catch {}
+
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    checkUser();
+
+    // Listen for custom login/logout events across components
+    const handleAuthChange = () => {
+      checkUser();
+    };
+
+    window.addEventListener('breathesafe_auth_change', handleAuthChange);
+    window.addEventListener('storage', handleAuthChange);
+
+    // Also listen to Supabase auth state changes
+    try {
+      const supabase = createBrowserClient();
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (session?.user) {
           setUser({
             name:
-              data.user.user_metadata?.full_name ||
-              data.user.email?.split('@')[0] ||
+              session.user.user_metadata?.full_name ||
+              session.user.email?.split('@')[0] ||
               'User',
-            email: data.user.email || '',
+            email: session.user.email || '',
           });
+        } else {
+          checkUser();
         }
       });
+
+      return () => {
+        window.removeEventListener('breathesafe_auth_change', handleAuthChange);
+        window.removeEventListener('storage', handleAuthChange);
+        subscription.unsubscribe();
+      };
     } catch {
-      // offline or not configured
+      return () => {
+        window.removeEventListener('breathesafe_auth_change', handleAuthChange);
+        window.removeEventListener('storage', handleAuthChange);
+      };
     }
-  }, []);
+  }, [checkUser, pathname]);
 
   const handleSignOut = async () => {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('breathesafe_demo_user');
+      document.cookie = 'breathesafe_demo_user=; path=/; max-age=0';
+      window.dispatchEvent(new Event('breathesafe_auth_change'));
     }
     try {
       const supabase = createBrowserClient();
       await supabase.auth.signOut();
     } catch {}
     setUser(null);
+    setUserMenuOpen(false);
+    setMobileOpen(false);
   };
 
   return (
@@ -164,24 +233,30 @@ export function Navbar() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 8, scale: 0.95 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute right-0 mt-2 w-48 rounded-xl bg-surface-900 border border-white/10 p-1.5 shadow-2xl"
+                    className="absolute right-0 mt-2 w-56 rounded-xl bg-surface-900 border border-white/10 p-2 shadow-2xl z-50"
                   >
+                    <div className="px-3 py-2 border-b border-white/5 mb-1">
+                      <p className="text-xs font-semibold text-white truncate">{user.name}</p>
+                      <p className="text-[11px] text-white/40 truncate">{user.email}</p>
+                    </div>
                     <Link
-                      href="/profile"
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-white/70 hover:bg-white/5"
+                      href="/dashboard"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors"
                     >
-                      <User size={14} /> Profile
+                      <LayoutDashboard size={14} className="text-brand-400" /> Dashboard
                     </Link>
                     <Link
-                      href="/settings"
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-white/70 hover:bg-white/5"
+                      href="/impact"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors"
                     >
-                      <Settings size={14} /> Settings
+                      <Calculator size={14} className="text-brand-400" /> My Impact
                     </Link>
                     <hr className="my-1 border-white/5" />
                     <button
                       onClick={handleSignOut}
-                      className="flex w-full items-center gap-2 px-3 py-2 rounded-lg text-sm text-red-400 hover:bg-red-500/10"
+                      className="flex w-full items-center gap-2 px-3 py-2 rounded-lg text-sm text-red-400 hover:bg-red-500/10 transition-colors"
                     >
                       <LogOut size={14} /> Sign Out
                     </button>
@@ -279,27 +354,42 @@ export function Navbar() {
 
               {user ? (
                 <div className="space-y-2">
-                  <Link href="/profile" className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-white/60 hover:text-white hover:bg-white/5">
-                    <User size={18} /> Profile
+                  <div className="px-4 py-2 bg-white/5 rounded-xl mb-3">
+                    <p className="text-xs font-semibold text-white truncate">{user.name}</p>
+                    <p className="text-[11px] text-white/40 truncate">{user.email}</p>
+                  </div>
+                  <Link
+                    href="/dashboard"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-white/70 hover:text-white hover:bg-white/5"
+                  >
+                    <LayoutDashboard size={18} className="text-brand-400" /> Dashboard
                   </Link>
-                  <Link href="/settings" className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-white/60 hover:text-white hover:bg-white/5">
-                    <Settings size={18} /> Settings
+                  <Link
+                    href="/impact"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm text-white/70 hover:text-white hover:bg-white/5"
+                  >
+                    <Calculator size={18} className="text-brand-400" /> My Impact
                   </Link>
-                  <button className="flex w-full items-center gap-3 px-4 py-3 rounded-xl text-sm text-red-400 hover:bg-red-500/10">
+                  <button
+                    onClick={handleSignOut}
+                    className="flex w-full items-center gap-3 px-4 py-3 rounded-xl text-sm text-red-400 hover:bg-red-500/10 transition-colors"
+                  >
                     <LogOut size={18} /> Sign Out
                   </button>
                 </div>
               ) : (
                 <div className="space-y-2">
                   <Link
-                    href="/login"
+                    href="/auth/login"
                     onClick={() => setMobileOpen(false)}
                     className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium text-white/70 border border-white/10 hover:bg-white/5"
                   >
                     <LogIn size={16} /> Login
                   </Link>
                   <Link
-                    href="/signup"
+                    href="/auth/login"
                     onClick={() => setMobileOpen(false)}
                     className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium bg-gradient-to-r from-brand-500 to-brand-600 text-white"
                   >

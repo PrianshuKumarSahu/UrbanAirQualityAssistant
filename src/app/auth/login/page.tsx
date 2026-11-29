@@ -39,15 +39,18 @@ export default function LoginPage() {
 
   const loginAsDemo = () => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(
-        'breathesafe_demo_user',
-        JSON.stringify({
-          name: 'Alex & Jordan (Demo Family)',
-          email: 'demo@breathesafe.org',
-        })
-      );
+      const demoData = {
+        name: 'Alex & Jordan (Demo Family)',
+        email: 'demo@breathesafe.org',
+      };
+      localStorage.setItem('breathesafe_demo_user', JSON.stringify(demoData));
+      document.cookie = `breathesafe_demo_user=${encodeURIComponent(
+        JSON.stringify(demoData)
+      )}; path=/; max-age=604800; SameSite=Lax`;
+      window.dispatchEvent(new Event('breathesafe_auth_change'));
     }
     router.push('/dashboard');
+    router.refresh();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -84,7 +87,11 @@ export default function LoginPage() {
             'Account created! Please check your email inbox to confirm your account.'
           );
         } else {
-          router.push('/dashboard');
+          if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('breathesafe_auth_change'));
+        }
+        router.push('/dashboard');
+        router.refresh();
         }
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -105,7 +112,11 @@ export default function LoginPage() {
           throw signInError;
         }
 
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('breathesafe_auth_change'));
+        }
         router.push('/dashboard');
+        router.refresh();
       }
     } catch (err: any) {
       console.error('Auth error:', err);
