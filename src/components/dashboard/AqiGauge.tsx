@@ -5,14 +5,6 @@ import { motion } from 'framer-motion';
 import { cn, getAqiLevel, getAqiColor, getAqiLabel } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
-// Utility helpers (localised to this component, complementing lib/utils)
-// ---------------------------------------------------------------------------
-
-function getAqiLevelSimple(aqi: number) {
-  return getAqiLevel(aqi);
-}
-
-// ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
@@ -21,150 +13,158 @@ type GaugeSize = 'sm' | 'md' | 'lg';
 export interface AqiGaugeProps {
   aqi: number;
   size?: GaugeSize;
+  showLabel?: boolean;
 }
 
-const sizeConfig: Record<GaugeSize, { width: number; stroke: number; fontSize: number; labelSize: number }> = {
-  sm: { width: 160, stroke: 10, fontSize: 32, labelSize: 11 },
-  md: { width: 240, stroke: 14, fontSize: 48, labelSize: 13 },
-  lg: { width: 320, stroke: 18, fontSize: 64, labelSize: 15 },
+const sizeConfig: Record<
+  GaugeSize,
+  { width: number; stroke: number; fontSize: number; labelSize: number }
+> = {
+  sm: { width: 180, stroke: 12, fontSize: 36, labelSize: 11 },
+  md: { width: 260, stroke: 16, fontSize: 52, labelSize: 13 },
+  lg: { width: 340, stroke: 20, fontSize: 68, labelSize: 15 },
 };
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
-export function AqiGauge({ aqi, size = 'md' }: AqiGaugeProps) {
+export function AqiGauge({ aqi, size = 'md', showLabel = true }: AqiGaugeProps) {
   const { width, stroke, fontSize, labelSize } = sizeConfig[size];
   const radius = (width - stroke) / 2;
   const cx = width / 2;
   const cy = width / 2;
 
-  // Semi-circle arc length (bottom half open)
-  const circumference = Math.PI * radius; // half-circle
+  // Semi-circle arc length
+  const circumference = Math.PI * radius;
 
   // Clamp aqi to 0-500
-  const clampedAqi = Math.max(0, Math.min(aqi, 500));
+  const clampedAqi = Math.max(0, Math.min(Math.round(aqi), 500));
   const ratio = clampedAqi / 500;
   const dashOffset = circumference * (1 - ratio);
 
-  const color = useMemo(() => getAqiColor(aqi), [aqi]);
-  const label = useMemo(() => getAqiLabel(aqi), [aqi]);
+  const color = useMemo(() => getAqiColor(clampedAqi), [clampedAqi]);
+  const label = useMemo(() => getAqiLabel(clampedAqi), [clampedAqi]);
 
-  // Needle angle: -180° (left) to 0° (right) mapped from 0 to 500
-  const needleAngle = -180 + ratio * 180;
+  // Position of glowing indicator pip along the arc:
+  // Angle goes from PI (left, 0 AQI) to 0 (right, 500 AQI)
+  const angle = Math.PI * (1 - ratio);
+  const pipX = cx + radius * Math.cos(angle);
+  const pipY = cy - radius * Math.sin(angle);
 
   return (
     <div
-      className="relative flex flex-col items-center"
+      className="relative flex flex-col items-center select-none"
       role="img"
-      aria-label={`Air Quality Index: ${aqi} – ${label}`}
+      aria-label={`Air Quality Index: ${clampedAqi} – ${label}`}
     >
-      <svg
-        width={width}
-        height={width / 2 + stroke}
-        viewBox={`0 0 ${width} ${width / 2 + stroke}`}
-        className="overflow-visible"
-      >
-        <defs>
-          <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#22c55e" />
-            <stop offset="20%" stopColor="#eab308" />
-            <stop offset="40%" stopColor="#f97316" />
-            <stop offset="60%" stopColor="#ef4444" />
-            <stop offset="80%" stopColor="#a855f7" />
-            <stop offset="100%" stopColor="#7f1d1d" />
-          </linearGradient>
-          {/* Glow filter */}
-          <filter id="aqiGlow">
-            <feGaussianBlur stdDeviation="6" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
-        {/* Background track */}
-        <path
-          d={`M ${stroke / 2},${cy} A ${radius},${radius} 0 0 1 ${width - stroke / 2},${cy}`}
-          fill="none"
-          stroke="white"
-          strokeOpacity={0.06}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-        />
-
-        {/* Gradient arc (filled portion) */}
-        <motion.path
-          d={`M ${stroke / 2},${cy} A ${radius},${radius} 0 0 1 ${width - stroke / 2},${cy}`}
-          fill="none"
-          stroke="url(#gaugeGrad)"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          initial={{ strokeDashoffset: circumference }}
-          animate={{ strokeDashoffset: dashOffset }}
-          transition={{ type: 'spring', damping: 30, stiffness: 100, delay: 0.2 }}
-        />
-
-        {/* Needle */}
-        <motion.line
-          x1={cx}
-          y1={cy}
-          x2={cx - radius + stroke * 1.5}
-          y2={cy}
-          stroke={color}
-          strokeWidth={2.5}
-          strokeLinecap="round"
-          filter="url(#aqiGlow)"
-          style={{ transformOrigin: `${cx}px ${cy}px` }}
-          initial={{ rotate: -180 }}
-          animate={{ rotate: needleAngle }}
-          transition={{ type: 'spring', damping: 20, stiffness: 80, delay: 0.3 }}
-        />
-
-        {/* Center dot */}
-        <circle cx={cx} cy={cy} r={stroke / 2.5} fill={color} />
-      </svg>
-
-      {/* Number & label overlay */}
-      <div className="absolute inset-0 flex flex-col items-center justify-end pb-2 pointer-events-none">
-        <motion.span
-          className="font-display font-bold text-white leading-none"
-          style={{ fontSize, textShadow: `0 0 24px ${color}60` }}
-          initial={{ opacity: 0, scale: 0.5 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ type: 'spring', damping: 14, delay: 0.5 }}
+      <div className="relative">
+        <svg
+          width={width}
+          height={width / 2 + stroke + 10}
+          viewBox={`0 0 ${width} ${width / 2 + stroke + 10}`}
+          className="overflow-visible"
         >
-          {clampedAqi}
-        </motion.span>
+          <defs>
+            <linearGradient id="aqiArcGradient" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#10b981" />
+              <stop offset="25%" stopColor="#eab308" />
+              <stop offset="50%" stopColor="#f97316" />
+              <stop offset="75%" stopColor="#ef4444" />
+              <stop offset="90%" stopColor="#a855f7" />
+              <stop offset="100%" stopColor="#7f1d1d" />
+            </linearGradient>
 
-        <motion.span
-          className="font-body font-medium mt-1"
-          style={{ fontSize: labelSize, color }}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.7 }}
+            <filter id="gaugePipGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          {/* Background track */}
+          <path
+            d={`M ${stroke / 2},${cy} A ${radius},${radius} 0 0 1 ${width - stroke / 2},${cy}`}
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.08)"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+          />
+
+          {/* Animated filled arc */}
+          <motion.path
+            d={`M ${stroke / 2},${cy} A ${radius},${radius} 0 0 1 ${width - stroke / 2},${cy}`}
+            fill="none"
+            stroke="url(#aqiArcGradient)"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            initial={{ strokeDashoffset: circumference }}
+            animate={{ strokeDashoffset: dashOffset }}
+            transition={{ type: 'spring', damping: 28, stiffness: 90, delay: 0.15 }}
+          />
+
+          {/* Glowing indicator pip on the arc path */}
+          <motion.circle
+            cx={pipX}
+            cy={pipY}
+            r={stroke / 2 + 1}
+            fill="#ffffff"
+            stroke={color}
+            strokeWidth={3}
+            filter="url(#gaugePipGlow)"
+            initial={{ opacity: 0, scale: 0 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: 'spring', damping: 20, stiffness: 120, delay: 0.4 }}
+          />
+        </svg>
+
+        {/* Big centered AQI number inside the arch with ample clearance */}
+        <div
+          className="absolute inset-x-0 bottom-3 flex flex-col items-center justify-center pointer-events-none"
+          style={{ top: stroke }}
         >
-          {label}
-        </motion.span>
+          <motion.span
+            className="font-display font-extrabold text-white tracking-tight leading-none"
+            style={{ fontSize, textShadow: `0 0 30px ${color}50` }}
+            initial={{ opacity: 0, scale: 0.7 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: 'spring', damping: 16, delay: 0.3 }}
+          >
+            {clampedAqi}
+          </motion.span>
+          <span className="text-[11px] font-semibold text-white/40 tracking-widest uppercase mt-1">
+            AQI INDEX
+          </span>
+        </div>
       </div>
 
-      {/* Pulsing glow ring */}
-      <motion.div
-        className="absolute rounded-full pointer-events-none"
-        style={{
-          width: width * 0.45,
-          height: width * 0.45,
-          bottom: 0,
-          left: '50%',
-          x: '-50%',
-          background: `radial-gradient(circle, ${color}18 0%, transparent 70%)`,
-        }}
-        animate={{ scale: [1, 1.15, 1], opacity: [0.5, 0.8, 0.5] }}
-        transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-        aria-hidden="true"
-      />
+      {/* Prominent, clean category status badge placed comfortably below the gauge */}
+      {showLabel && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.5 }}
+          className="mt-3 px-4 py-1.5 rounded-full border flex items-center gap-2"
+          style={{
+            borderColor: `${color}40`,
+            backgroundColor: `${color}15`,
+          }}
+        >
+          <span
+            className="w-2 h-2 rounded-full animate-pulse"
+            style={{ backgroundColor: color }}
+          />
+          <span
+            className="font-semibold tracking-wide text-xs uppercase"
+            style={{ color }}
+          >
+            {label}
+          </span>
+        </motion.div>
+      )}
     </div>
   );
 }
