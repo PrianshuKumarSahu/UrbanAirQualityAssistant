@@ -88,7 +88,7 @@ create policy "Anyone can read aggregate community impact"
 
 create policy "Authenticated users can log their impact"
   on public.impact_logs for insert
-  with check (auth.uid() = user_id or auth.uid() is null);
+  with check (auth.uid() = user_id or (auth.uid() is null and user_id is null));
 
 -- ----------------------------------------------------------------------------
 -- 4. Automatic Profile Trigger on Signup

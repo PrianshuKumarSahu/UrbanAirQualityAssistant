@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -24,6 +24,9 @@ const sizeStyles: Record<ModalSize, string> = {
   md: 'max-w-lg',
   lg: 'max-w-2xl',
 };
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // ---------------------------------------------------------------------------
 // Animations
@@ -50,6 +53,10 @@ const modalVariants = {
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * Accessible modal dialog with Escape key dismissal, focus trapping,
+ * and automatic focus restoration upon closing.
+ */
 export function Modal({
   isOpen,
   onClose,
@@ -57,23 +64,62 @@ export function Modal({
   children,
   size = 'md',
 }: ModalProps) {
-  // Close on Escape key
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        );
+        if (focusables.length === 0) return;
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     },
-    [onClose],
+    [onClose]
   );
 
   useEffect(() => {
     if (isOpen) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
       document.addEventListener('keydown', handleKeyDown);
-      // Prevent body scroll when modal is open
       document.body.style.overflow = 'hidden';
+
+      // Move focus into the modal dialog
+      requestAnimationFrame(() => {
+        const firstFocusable =
+          dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+        if (firstFocusable) {
+          firstFocusable.focus();
+        } else {
+          dialogRef.current?.focus();
+        }
+      });
     }
+
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = '';
+      if (!isOpen && previousFocusRef.current) {
+        previousFocusRef.current.focus();
+        previousFocusRef.current = null;
+      }
     };
   }, [isOpen, handleKeyDown]);
 
@@ -94,6 +140,8 @@ export function Modal({
 
           {/* Dialog */}
           <motion.div
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={title ?? 'Dialog'}
@@ -102,8 +150,8 @@ export function Modal({
             animate="visible"
             exit="exit"
             className={cn(
-              'relative w-full bg-white/[0.05] backdrop-blur-xl border border-white/[0.1] rounded-2xl p-6 shadow-2xl',
-              sizeStyles[size],
+              'relative w-full bg-surface-900/95 backdrop-blur-xl border border-white/[0.1] rounded-2xl p-6 shadow-2xl outline-none',
+              sizeStyles[size]
             )}
           >
             {/* Header */}
@@ -113,11 +161,12 @@ export function Modal({
                   {title}
                 </h2>
                 <button
+                  type="button"
                   onClick={onClose}
                   aria-label="Close dialog"
-                  className="rounded-lg p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70"
+                  className="rounded-lg p-1.5 text-white/60 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70"
                 >
-                  <X size={18} />
+                  <X size={18} aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -125,11 +174,12 @@ export function Modal({
             {/* Close button without title */}
             {!title && (
               <button
+                type="button"
                 onClick={onClose}
                 aria-label="Close dialog"
-                className="absolute right-4 top-4 rounded-lg p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70"
+                className="absolute right-4 top-4 rounded-lg p-1.5 text-white/60 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70"
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </button>
             )}
 

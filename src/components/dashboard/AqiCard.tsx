@@ -3,7 +3,8 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Clock, Wind, MapPin, ShieldAlert, CheckCircle2 } from 'lucide-react';
-import { cn, getAqiColor, getAqiLabel } from '@/lib/utils';
+import { getAqiBadgeVariant, getAqiColor } from '@/lib/utils';
+import type { AqiData } from '@/types';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import AqiGauge from '@/components/dashboard/AqiGauge';
@@ -18,27 +19,17 @@ export interface AqiCardProps {
   dominantPollutant?: string;
   lastUpdated?: string;
   loading?: boolean;
-  data?: any;
+  data?: AqiData;
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function mapLevelToBadgeVariant(
-  aqi: number,
-): 'good' | 'moderate' | 'unhealthy' | 'veryUnhealthy' | 'hazardous' {
-  if (aqi <= 50) return 'good';
-  if (aqi <= 100) return 'moderate';
-  if (aqi <= 200) return 'unhealthy';
-  if (aqi <= 300) return 'veryUnhealthy';
-  return 'hazardous';
-}
-
 function relativeTime(iso: string): string {
   if (!iso) return 'Recent';
   const diff = Date.now() - new Date(iso).getTime();
-  if (isNaN(diff)) return 'Recent';
+  if (Number.isNaN(diff)) return 'Recent';
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return 'Just now';
   if (mins < 60) return `${mins} min ago`;
@@ -73,6 +64,10 @@ function Skeleton() {
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * Displays the current AQI index gauge, monitoring station metadata,
+ * dominant pollutant badge, and WHO air standard status.
+ */
 export function AqiCard({
   aqi: propAqi,
   station: propStation,
@@ -86,7 +81,6 @@ export function AqiCard({
     propStation ??
     data?.station?.name ??
     data?.city?.name ??
-    data?.station ??
     'Local Air Quality Station';
   const dominantPollutant =
     propDominantPollutant ??
@@ -94,10 +88,9 @@ export function AqiCard({
     data?.dominantPol ??
     'pm25';
   const lastUpdated =
-    propLastUpdated ?? data?.time?.s ?? data?.time?.iso ?? data?.time ?? '';
+    propLastUpdated ?? data?.time?.s ?? data?.time?.iso ?? '';
 
   const color = useMemo(() => getAqiColor(aqi), [aqi]);
-  const label = useMemo(() => getAqiLabel(aqi), [aqi]);
 
   if (loading) return <Skeleton />;
 
@@ -113,7 +106,7 @@ export function AqiCard({
         glowColor={color}
         className="relative overflow-hidden p-6 sm:p-7 flex flex-col justify-between"
       >
-        {/* Subtle top indicator bar (cleanly aligned with the card rounded edge) */}
+        {/* Top indicator bar */}
         <div
           className="absolute top-0 inset-x-0 h-1.5 transition-colors duration-500"
           style={{ backgroundColor: color }}
@@ -128,46 +121,47 @@ export function AqiCard({
               style={{
                 backgroundColor: `${color}15`,
                 borderColor: `${color}30`,
-                color: color,
+                color,
               }}
+              aria-hidden="true"
             >
               <MapPin size={16} />
             </div>
             <div className="min-w-0">
-              <h3
+              <h2
                 className="text-sm sm:text-base font-display font-semibold text-white/95 truncate"
                 title={station}
               >
                 {station}
-              </h3>
-              <p className="text-[11px] text-white/40">Real-time ground station data</p>
+              </h2>
+              <p className="text-[11px] text-white/50">Real-time ground station data</p>
             </div>
           </div>
 
-          <span className="flex items-center gap-1.5 text-xs text-white/50 bg-white/5 px-2.5 py-1 rounded-full shrink-0 border border-white/5">
-            <Clock size={12} className="text-white/40" aria-hidden="true" />
+          <span className="flex items-center gap-1.5 text-xs text-white/60 bg-white/5 px-2.5 py-1 rounded-full shrink-0 border border-white/5">
+            <Clock size={12} className="text-white/50" aria-hidden="true" />
             {relativeTime(lastUpdated)}
           </span>
         </div>
 
-        {/* Center: Gauge with dedicated clear spacing */}
+        {/* Center: Gauge */}
         <div className="flex justify-center py-4 sm:py-6">
-          <AqiGauge aqi={aqi} size="md" showLabel={true} />
+          <AqiGauge aqi={aqi} size="md" showLabel />
         </div>
 
         {/* Bottom Row: Dominant Pollutant & WHO Health Guideline Indicator */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/5 mt-2">
           <div className="flex items-center gap-2">
-            <Badge variant={mapLevelToBadgeVariant(aqi)} size="sm">
+            <Badge variant={getAqiBadgeVariant(aqi)} size="sm">
               <Wind size={12} className="mr-1" aria-hidden="true" />
               Dominant: {dominantPollutant.toUpperCase()}
             </Badge>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs text-white/60">
+          <div className="flex items-center gap-1.5 text-xs text-white/70">
             {aqi <= 50 ? (
               <span className="flex items-center gap-1 text-emerald-400">
-                <CheckCircle2 size={13} /> WHO Air Standard Met
+                <CheckCircle2 size={13} aria-hidden="true" /> WHO Air Standard Met
               </span>
             ) : aqi <= 100 ? (
               <span className="flex items-center gap-1 text-amber-300">
@@ -175,7 +169,7 @@ export function AqiCard({
               </span>
             ) : (
               <span className="flex items-center gap-1 text-rose-400">
-                <ShieldAlert size={13} /> WHO Standard Exceeded
+                <ShieldAlert size={13} aria-hidden="true" /> WHO Standard Exceeded
               </span>
             )}
           </div>

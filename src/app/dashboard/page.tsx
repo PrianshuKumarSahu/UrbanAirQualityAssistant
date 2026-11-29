@@ -1,27 +1,27 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
-  MapPin,
   RefreshCw,
   AlertTriangle,
   Loader2,
   Locate,
   Wind,
-  Droplets,
-  Thermometer,
-  Eye,
-  CloudRain,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, getAqiTextClass, sanitizeInput } from '@/lib/utils';
 import { AqiCard } from '@/components/dashboard/AqiCard';
 import { HealthTips } from '@/components/dashboard/HealthTips';
 import { PollutantBreakdown } from '@/components/dashboard/PollutantBreakdown';
 import { useAqi } from '@/hooks/useAqi';
 import { useGeolocation } from '@/hooks/useGeolocation';
+import type { ForecastDay } from '@/types';
 
+/**
+ * Real-time urban air quality dashboard with city search, GPS auto-detection,
+ * WHO pollutant comparison, health advisories, and 7-day forecast.
+ */
 export default function DashboardPage() {
   const [searchInput, setSearchInput] = useState('');
   const [city, setCity] = useState('');
@@ -35,10 +35,10 @@ export default function DashboardPage() {
   const handleSearch = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      const sanitized = searchInput.trim().replace(/[<>&"']/g, '');
+      const sanitized = sanitizeInput(searchInput);
       if (sanitized) setCity(sanitized);
     },
-    [searchInput],
+    [searchInput]
   );
 
   const handleAutoDetect = useCallback(() => {
@@ -46,10 +46,17 @@ export default function DashboardPage() {
     requestLocation();
   }, [requestLocation]);
 
-  /* ─── Skeleton ─── */
   const Skeleton = ({ className }: { className?: string }) => (
     <div className={cn('animate-pulse rounded-2xl bg-white/[0.04]', className)} />
   );
+
+  const forecastList: ForecastDay[] = Array.isArray(data?.forecast)
+    ? data.forecast
+    : data?.forecast?.daily?.pm25 ?? [];
+
+  const pollutantsData = data?.iaqi && Object.keys(data.iaqi).length > 0
+    ? data.iaqi
+    : data?.pollutants ?? {};
 
   return (
     <div className="min-h-screen px-4 sm:px-6 lg:px-16 pt-24 pb-16">
@@ -63,7 +70,9 @@ export default function DashboardPage() {
           <h1 className="font-display text-3xl sm:text-4xl font-bold">
             Air Quality <span className="gradient-text">Dashboard</span>
           </h1>
-          <p className="text-white/50 mt-2">Monitor real-time air quality in your city</p>
+          <p className="text-white/60 mt-2">
+            Monitor real-time air quality in your city
+          </p>
         </motion.div>
 
         {/* Search bar */}
@@ -73,15 +82,28 @@ export default function DashboardPage() {
           transition={{ delay: 0.1 }}
           className="mb-8"
         >
-          <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3">
+          <form
+            onSubmit={handleSearch}
+            className="flex flex-col sm:flex-row gap-3"
+            role="search"
+            aria-label="Search city air quality"
+          >
             <div className="relative flex-1">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+              <label htmlFor="city-search-input" className="sr-only">
+                Search by city name
+              </label>
+              <Search
+                className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40"
+                aria-hidden="true"
+              />
               <input
+                id="city-search-input"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search by city name…"
-                className="w-full pl-11 pr-4 py-3 glass-card bg-white/[0.04] border-white/[0.1] rounded-xl text-white placeholder:text-white/30 focus:border-brand-500/50 focus:bg-white/[0.06] transition-all outline-none"
+                aria-label="Search by city name"
+                className="w-full pl-11 pr-4 py-3 glass-card bg-white/[0.04] border-white/[0.1] rounded-xl text-white placeholder:text-white/40 focus:border-brand-500/50 focus:bg-white/[0.06] transition-all outline-none"
               />
             </div>
             <button
@@ -94,18 +116,21 @@ export default function DashboardPage() {
               type="button"
               onClick={handleAutoDetect}
               disabled={geoLoading}
-              className="inline-flex items-center gap-2 px-5 py-3 glass-card-hover text-white/70 hover:text-white rounded-xl transition-colors"
+              aria-label="Auto-detect my location"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 glass-card-hover text-white/75 hover:text-white rounded-xl transition-colors disabled:opacity-50"
             >
               {geoLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Locate className="w-4 h-4" />
+                <Locate className="w-4 h-4" aria-hidden="true" />
               )}
               Auto-detect
             </button>
           </form>
           {geoError && (
-            <p className="mt-2 text-xs text-red-400">{geoError}</p>
+            <p className="mt-2 text-xs text-red-400" role="alert">
+              {geoError}
+            </p>
           )}
         </motion.div>
 
@@ -118,6 +143,8 @@ export default function DashboardPage() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="space-y-4"
+              aria-busy="true"
+              aria-label="Loading dashboard metrics"
             >
               <div className="grid md:grid-cols-3 gap-4">
                 <Skeleton className="md:col-span-2 h-64" />
@@ -137,15 +164,22 @@ export default function DashboardPage() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               className="glass-card p-12 text-center"
+              role="alert"
             >
-              <AlertTriangle className="w-10 h-10 text-red-400 mx-auto mb-4" />
-              <h3 className="font-display text-lg font-semibold mb-2">Something went wrong</h3>
-              <p className="text-white/50 text-sm mb-6">{error}</p>
+              <AlertTriangle
+                className="w-10 h-10 text-red-400 mx-auto mb-4"
+                aria-hidden="true"
+              />
+              <h2 className="font-display text-lg font-semibold mb-2">
+                Something went wrong
+              </h2>
+              <p className="text-white/55 text-sm mb-6">{error}</p>
               <button
+                type="button"
                 onClick={() => refetch()}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand-500 hover:bg-brand-600 text-white rounded-xl transition-colors"
               >
-                <RefreshCw className="w-4 h-4" /> Try Again
+                <RefreshCw className="w-4 h-4" aria-hidden="true" /> Try Again
               </button>
             </motion.div>
           ) : data ? (
@@ -165,48 +199,43 @@ export default function DashboardPage() {
               </div>
 
               {/* Row 2 */}
-              <PollutantBreakdown pollutants={(data as any).iapiPollutants ?? data.iaqi ?? (data as any).pollutants ?? {}} />
+              <PollutantBreakdown pollutants={pollutantsData} />
 
               {/* Row 3: Forecast */}
-              {(() => {
-                const forecastList: any[] = Array.isArray(data.forecast)
-                  ? data.forecast
-                  : data.forecast?.daily?.pm25 ?? [];
-                if (forecastList.length === 0) return null;
-
-                return (
-                  <div>
-                    <h3 className="font-display text-lg font-semibold mb-3">7-Day Forecast</h3>
-                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                      {forecastList.slice(0, 7).map((day: any, i: number) => {
-                        const getColor = (v: number) =>
-                          v <= 50
-                            ? 'text-green-400'
-                            : v <= 100
-                              ? 'text-yellow-400'
-                              : v <= 150
-                                ? 'text-orange-400'
-                                : 'text-red-400';
-                        return (
-                          <motion.div
-                            key={i}
-                            initial={{ opacity: 0, y: 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: 0.05 * i }}
-                            className="glass-card p-4 text-center"
+              {forecastList.length > 0 && (
+                <section aria-label="7-Day Air Quality Forecast">
+                  <h2 className="font-display text-lg font-semibold mb-3">
+                    7-Day Forecast
+                  </h2>
+                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+                    {forecastList.slice(0, 7).map((day, i) => {
+                      const val = day.avg ?? day.aqi ?? 0;
+                      return (
+                        <motion.div
+                          key={day.day || i}
+                          initial={{ opacity: 0, y: 12 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.05 * i }}
+                          className="glass-card p-4 text-center"
+                        >
+                          <span className="text-xs text-white/50">
+                            {day.day ?? `Day ${i + 1}`}
+                          </span>
+                          <div
+                            className={cn(
+                              'text-2xl font-display font-bold mt-1',
+                              getAqiTextClass(val)
+                            )}
                           >
-                            <span className="text-xs text-white/40">{day.day ?? `Day ${i + 1}`}</span>
-                            <div className={cn('text-2xl font-display font-bold mt-1', getColor(day.avg ?? day.aqi ?? 0))}>
-                              {day.avg ?? day.aqi ?? '—'}
-                            </div>
-                            <span className="text-xs text-white/30">AQI</span>
-                          </motion.div>
-                        );
-                      })}
-                    </div>
+                            {day.avg ?? day.aqi ?? '—'}
+                          </div>
+                          <span className="text-xs text-white/40">AQI</span>
+                        </motion.div>
+                      );
+                    })}
                   </div>
-                );
-              })()}
+                </section>
+              )}
             </motion.div>
           ) : (
             <motion.div
@@ -215,9 +244,14 @@ export default function DashboardPage() {
               animate={{ opacity: 1 }}
               className="glass-card p-16 text-center"
             >
-              <Wind className="w-12 h-12 text-white/20 mx-auto mb-4" />
-              <h3 className="font-display text-lg font-semibold mb-2">Search for a city</h3>
-              <p className="text-white/40 text-sm">
+              <Wind
+                className="w-12 h-12 text-white/25 mx-auto mb-4"
+                aria-hidden="true"
+              />
+              <h2 className="font-display text-lg font-semibold mb-2">
+                Search for a city
+              </h2>
+              <p className="text-white/50 text-sm">
                 Enter a city name or auto-detect your location to view air quality data.
               </p>
             </motion.div>

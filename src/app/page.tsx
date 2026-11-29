@@ -20,7 +20,7 @@ import {
   ArrowRight,
   ChevronRight,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, getAqiTextClass, getAqiLabel } from '@/lib/utils';
 import { ParticleBackground } from '@/components/landing/ParticleBackground';
 import { Footer } from '@/components/layout/Footer';
 
@@ -76,28 +76,6 @@ function AqiPreviewWidget() {
     })();
   }, []);
 
-  const getColor = (v: number) =>
-    v <= 50
-      ? 'text-green-400'
-      : v <= 100
-        ? 'text-yellow-400'
-        : v <= 150
-          ? 'text-orange-400'
-          : v <= 200
-            ? 'text-red-400'
-            : 'text-purple-400';
-
-  const getLabel = (v: number) =>
-    v <= 50
-      ? 'Good'
-      : v <= 100
-        ? 'Moderate'
-        : v <= 150
-          ? 'Unhealthy (Sensitive)'
-          : v <= 200
-            ? 'Unhealthy'
-            : 'Very Unhealthy';
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -105,17 +83,24 @@ function AqiPreviewWidget() {
       transition={{ delay: 1.2, duration: 0.6 }}
       className="glass-card p-4 inline-flex items-center gap-4 mt-6"
     >
-      <Activity className="w-5 h-5 text-brand-400" />
+      <Activity className="w-5 h-5 text-brand-400" aria-hidden="true" />
       {loading ? (
         <span className="text-sm text-white/50 animate-pulse">Fetching live AQI…</span>
       ) : aqi !== null ? (
         <>
           <div className="flex flex-col">
-            <span className="text-xs text-white/40 uppercase tracking-wider">Delhi AQI</span>
-            <span className={cn('text-2xl font-display font-bold', getColor(aqi))}>{aqi}</span>
+            <span className="text-xs text-white/45 uppercase tracking-wider">Delhi AQI</span>
+            <span className={cn('text-2xl font-display font-bold', getAqiTextClass(aqi))}>
+              {aqi}
+            </span>
           </div>
-          <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full bg-white/[0.06]', getColor(aqi))}>
-            {getLabel(aqi)}
+          <span
+            className={cn(
+              'text-xs font-medium px-2 py-0.5 rounded-full bg-white/[0.06]',
+              getAqiTextClass(aqi)
+            )}
+          >
+            {getAqiLabel(aqi)}
           </span>
         </>
       ) : (
@@ -356,7 +341,7 @@ export default function LandingPage() {
       </section>
 
       {/* ━━━ Features (Bento) ━━━ */}
-      <section ref={featuresRef} className="relative z-10 px-6 lg:px-16 py-24">
+      <section id="features" ref={featuresRef} className="relative z-10 px-6 lg:px-16 py-24 scroll-mt-16">
         <div className="max-w-6xl mx-auto">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -436,7 +421,7 @@ export default function LandingPage() {
       </section>
 
       {/* ━━━ How It Works ━━━ */}
-      <section ref={stepsRef} className="relative z-10 px-6 lg:px-16 py-24">
+      <section id="how-it-works" ref={stepsRef} className="relative z-10 px-6 lg:px-16 py-24 scroll-mt-16">
         <div className="max-w-5xl mx-auto">
           <motion.h2
             initial={{ opacity: 0, y: 16 }}

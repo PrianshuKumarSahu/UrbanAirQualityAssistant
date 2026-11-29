@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import { sanitizeInput } from '@/lib/utils';
+import {
+  GoogleGenerativeAI,
+  type GenerateContentStreamResult,
+} from '@google/generative-ai';
+import { sanitizeInput, getAqiLabel, getErrorMessage } from '@/lib/utils';
+import type { ChatContext } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
 const API_KEY = process.env.GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(API_KEY);
+const GEMINI_TIMEOUT_MS = 3500;
 
 const SYSTEM_INSTRUCTION = `You are BreatheSafe AI — an elite urban air quality and environmental health assistant designed to help families and communities navigate severe winter smog and urban air pollution.
 
@@ -21,22 +26,21 @@ Tone & Style:
 - Prioritize high-risk groups (children, elderly, asthmatics) during severe pollution spikes (AQI > 200).
 - If the user asks general or technical questions about pollution, explain clearly without overly dense jargon.`;
 
-function generateDynamicCleanAirGuidance(message: string, context: any): string {
+/**
+ * Generates contextual clean-air guidance locally when upstream AI
+ * latency exceeds interactive thresholds or experiences transient outages.
+ */
+function generateDynamicCleanAirGuidance(
+  message: string,
+  context: ChatContext
+): string {
   const q = message.toLowerCase();
-  const loc = context.location || 'your area';
-  const aqiVal = Number(context.aqi) || 288;
-  const aqiLevel =
-    aqiVal <= 50
-      ? 'Good'
-      : aqiVal <= 100
-      ? 'Moderate'
-      : aqiVal <= 150
-      ? 'Unhealthy for Sensitive Groups'
-      : aqiVal <= 200
-      ? 'Unhealthy'
-      : aqiVal <= 300
-      ? 'Very Unhealthy'
-      : 'Hazardous';
+  const loc = sanitizeInput(context.location || 'your area') || 'your area';
+  const aqiVal =
+    typeof context.aqi === 'number' && !Number.isNaN(context.aqi)
+      ? Math.max(0, Math.min(500, Math.round(context.aqi)))
+      : 185;
+  const aqiLevel = getAqiLabel(aqiVal);
 
   if (
     q.includes('aqi') ||
@@ -124,7 +128,6 @@ Indoor plants enhance household oxygenation and bio-filter toxic VOCs (formaldeh
 3. **Avoid Peak Idling Traffic**: Idling in bumper-to-bumper traffic exposes you to micro-plumes of toxic Nitrogen Dioxide (NO₂) and ultrafine black carbon. Travel 30 minutes earlier or later if your schedule allows.`;
   }
 
-  // General Clean-Air Guidance
   return `### 🌬️ BreatheSafe Clean Air Intelligence
 
 Based on current environmental conditions in **${loc}** (AQI: **${aqiVal}** — ${aqiLevel}):
@@ -137,7 +140,6 @@ Based on current environmental conditions in **${loc}** (AQI: **${aqiVal}** — 
 
 function streamTextResponse(fullText: string): Response {
   const encoder = new TextEncoder();
-  // Split preserving spaces and newlines for proper markdown rendering
   const tokens = fullText.split(/(\s+)/);
   let index = 0;
 
@@ -162,18 +164,38 @@ function streamTextResponse(fullText: string): Response {
   });
 }
 
+function parseChatContext(raw: unknown): ChatContext {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const obj = raw as Record<string, unknown>;
+  return {
+    location:
+      typeof obj.location === 'string' ? sanitizeInput(obj.location) : undefined,
+    aqi:
+      typeof obj.aqi === 'number' && Number.isFinite(obj.aqi)
+        ? obj.aqi
+        : undefined,
+    pollutants:
+      typeof obj.pollutants === 'object' && obj.pollutants !== null
+        ? (obj.pollutants as ChatContext['pollutants'])
+        : undefined,
+  };
+}
+
+/**
+ * POST /api/chat
+ * Streams personalized GenAI air quality recommendations with automatic resilience fallback.
+ */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const rawMessage = body.message || '';
-    const context = body.context || {};
+    const body = (await request.json()) as Record<string, unknown>;
+    const rawMessage = typeof body.message === 'string' ? body.message : '';
+    const context = parseChatContext(body.context);
 
-    const message = sanitizeInput(rawMessage).trim();
+    const message = sanitizeInput(rawMessage);
     if (!message) {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
     }
 
-    // Try Google Gemini stream first if API key is provided
     if (API_KEY) {
       try {
         const model = genAI.getGenerativeModel({
@@ -187,16 +209,15 @@ ${context.pollutants ? `Pollutants: ${JSON.stringify(context.pollutants)}` : ''}
 
 User Query: ${message}`;
 
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Gemini API timeout')), 3500)
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Gemini API timeout')), GEMINI_TIMEOUT_MS)
         );
 
-        const result: any = await Promise.race([
+        const result = (await Promise.race([
           model.generateContentStream(contextPrompt),
           timeoutPromise,
-        ]);
+        ])) as GenerateContentStreamResult;
 
-        // Stream the response back to the client
         const encoder = new TextEncoder();
         const stream = new ReadableStream({
           async start(controller) {
@@ -208,8 +229,11 @@ User Query: ${message}`;
                 }
               }
               controller.close();
-            } catch (streamErr) {
-              console.warn('[API /api/chat] Gemini streaming aborted, fallback:', streamErr);
+            } catch (streamErr: unknown) {
+              console.warn(
+                '[API /api/chat] Gemini streaming aborted, fallback:',
+                getErrorMessage(streamErr)
+              );
               controller.error(streamErr);
             }
           },
@@ -221,23 +245,19 @@ User Query: ${message}`;
             'Cache-Control': 'no-cache, no-transform',
           },
         });
-      } catch (geminiError: any) {
+      } catch (geminiError: unknown) {
         console.warn(
           '[API /api/chat] Gemini API unavailable or high demand, using resilient local intelligence:',
-          geminiError?.message || geminiError
+          getErrorMessage(geminiError)
         );
       }
     }
 
-    // High-precision clean-air intelligence fallback
     const fallbackResponse = generateDynamicCleanAirGuidance(message, context);
     return streamTextResponse(fallbackResponse);
-  } catch (error: any) {
-    console.error('[API /api/chat] Error:', error);
-    const fallbackResponse = generateDynamicCleanAirGuidance(
-      'general guidance',
-      {}
-    );
+  } catch (error: unknown) {
+    console.error('[API /api/chat] Error:', getErrorMessage(error));
+    const fallbackResponse = generateDynamicCleanAirGuidance('general guidance', {});
     return streamTextResponse(fallbackResponse);
   }
 }

@@ -7,9 +7,9 @@
 // using the browser Geolocation API and OpenStreetMap Nominatim.
 // ============================================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
-interface UseGeolocationReturn {
+export interface UseGeolocationReturn {
   latitude: number | null;
   longitude: number | null;
   coords: { lat: number; lng: number } | null;
@@ -18,6 +18,69 @@ interface UseGeolocationReturn {
   /** Reverse-geocoded city / town name. */
   city: string | null;
   requestLocation: () => void;
+}
+
+const GEOLOCATION_OPTIONS: PositionOptions = {
+  enableHighAccuracy: false,
+  timeout: 10_000,
+  maximumAge: 300_000, // 5-minute cache
+};
+
+/**
+ * Translates GeolocationPositionError codes into user-friendly guidance.
+ */
+function formatGeolocationError(geoError: GeolocationPositionError): string {
+  switch (geoError.code) {
+    case geoError.PERMISSION_DENIED:
+      return 'Location permission denied. Please enable location access to get local AQI data.';
+    case geoError.POSITION_UNAVAILABLE:
+      return 'Location information is unavailable.';
+    case geoError.TIMEOUT:
+      return 'Location request timed out.';
+    default:
+      return 'An unknown geolocation error occurred.';
+  }
+}
+
+/**
+ * Reverse-geocodes coordinates to a city/town name via OpenStreetMap Nominatim.
+ */
+async function reverseGeocodeCity(lat: number, lng: number): Promise<string | null> {
+  try {
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?` +
+        `format=json&lat=${lat}&lon=${lng}&zoom=10&addressdetails=1`,
+      {
+        headers: {
+          'User-Agent': 'BreatheSafe/1.0',
+        },
+      }
+    );
+
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as {
+      address?: {
+        city?: string;
+        town?: string;
+        village?: string;
+        county?: string;
+        state?: string;
+      };
+    };
+
+    return (
+      data.address?.city ||
+      data.address?.town ||
+      data.address?.village ||
+      data.address?.county ||
+      data.address?.state ||
+      null
+    );
+  } catch (geoErr) {
+    console.warn('[useGeolocation] Reverse geocoding failed:', geoErr);
+    return null;
+  }
 }
 
 /**
@@ -30,111 +93,60 @@ export function useGeolocation(): UseGeolocationReturn {
   const [city, setCity] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const isMountedRef = useRef<boolean>(true);
 
-  useEffect(() => {
-    // Guard against SSR and missing API
+  const fetchPositionAndCity = useCallback(() => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
       setError('Geolocation is not supported by this browser.');
       setLoading(false);
       return;
     }
 
-    let cancelled = false;
+    setLoading(true);
+    setError(null);
 
     navigator.geolocation.getCurrentPosition(
       async (position) => {
-        if (cancelled) return;
+        if (!isMountedRef.current) return;
 
         const { latitude: lat, longitude: lng } = position.coords;
         setLatitude(lat);
         setLongitude(lng);
 
-        // Reverse-geocode to get city name
-        try {
-          const response = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?` +
-              `format=json&lat=${lat}&lon=${lng}&zoom=10&addressdetails=1`,
-            {
-              headers: {
-                // Nominatim requires a User-Agent for their usage policy
-                'User-Agent': 'BreatheSafe/1.0',
-              },
-            }
-          );
-
-          if (response.ok) {
-            const data = await response.json();
-            const resolvedCity =
-              data.address?.city ||
-              data.address?.town ||
-              data.address?.village ||
-              data.address?.county ||
-              data.address?.state ||
-              null;
-
-            if (!cancelled) setCity(resolvedCity);
-          }
-        } catch (geoErr) {
-          // Non-critical — coordinates are still available
-          console.warn('[useGeolocation] Reverse geocoding failed:', geoErr);
-        } finally {
-          if (!cancelled) setLoading(false);
+        const resolvedCity = await reverseGeocodeCity(lat, lng);
+        if (isMountedRef.current) {
+          if (resolvedCity) setCity(resolvedCity);
+          setLoading(false);
         }
       },
       (geoError) => {
-        if (cancelled) return;
-
-        let message: string;
-        switch (geoError.code) {
-          case geoError.PERMISSION_DENIED:
-            message =
-              'Location permission denied. Please enable location access to get local AQI data.';
-            break;
-          case geoError.POSITION_UNAVAILABLE:
-            message = 'Location information is unavailable.';
-            break;
-          case geoError.TIMEOUT:
-            message = 'Location request timed out.';
-            break;
-          default:
-            message = 'An unknown geolocation error occurred.';
-        }
-
-        setError(message);
+        if (!isMountedRef.current) return;
+        setError(formatGeolocationError(geoError));
         setLoading(false);
       },
-      {
-        enableHighAccuracy: false,
-        timeout: 10_000,
-        maximumAge: 300_000, // 5-minute cache
-      }
+      GEOLOCATION_OPTIONS
     );
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    fetchPositionAndCity();
 
     return () => {
-      cancelled = true;
+      isMountedRef.current = false;
     };
-  }, []);
+  }, [fetchPositionAndCity]);
 
   const coords =
     latitude !== null && longitude !== null ? { lat: latitude, lng: longitude } : null;
 
-  const requestLocation = () => {
-    if (typeof window !== 'undefined' && navigator.geolocation) {
-      setLoading(true);
-      setError(null);
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setLatitude(pos.coords.latitude);
-          setLongitude(pos.coords.longitude);
-          setLoading(false);
-        },
-        (err) => {
-          setError(err.message);
-          setLoading(false);
-        }
-      );
-    }
+  return {
+    latitude,
+    longitude,
+    coords,
+    loading,
+    error,
+    city,
+    requestLocation: fetchPositionAndCity,
   };
-
-  return { latitude, longitude, coords, loading, error, city, requestLocation };
 }

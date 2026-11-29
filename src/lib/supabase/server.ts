@@ -5,8 +5,14 @@
 // Integrates with Next.js cookies() for secure session management.
 // ============================================================================
 
-import { createServerClient as createSSRClient } from '@supabase/ssr';
+import { createServerClient as createSSRClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+
+interface CookieToSet {
+  name: string;
+  value: string;
+  options?: CookieOptions;
+}
 
 /**
  * Creates a server-side Supabase client wired to the current request's cookies.
@@ -30,7 +36,7 @@ export async function createServerSupabaseClient() {
       getAll() {
         return cookieStore.getAll();
       },
-      setAll(cookiesToSet: Array<{ name: string; value: string; options?: any }>) {
+      setAll(cookiesToSet: CookieToSet[]) {
         try {
           cookiesToSet.forEach(({ name, value, options }) => {
             cookieStore.set(name, value, options);

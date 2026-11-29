@@ -8,11 +8,12 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import type { AqiData } from '@/types';
+import { createFallbackAqiData } from '@/lib/aqi-fallback';
 
 /** How often to auto-refresh AQI data (15 minutes). */
 const REFETCH_INTERVAL_MS = 15 * 60 * 1000;
 
-interface UseAqiOptions {
+export interface UseAqiOptions {
   /** City name to look up. */
   city?: string;
   /** Latitude for geo-based lookup. */
@@ -21,7 +22,7 @@ interface UseAqiOptions {
   lng?: number;
 }
 
-interface UseAqiReturn {
+export interface UseAqiReturn {
   data: AqiData | null;
   loading: boolean;
   error: string | null;
@@ -60,34 +61,11 @@ export function useAqi(options: UseAqiOptions = {}): UseAqiReturn {
         throw new Error(`Failed to fetch AQI data (${response.status})`);
       }
 
-      const json = await response.json();
-      setData(json as AqiData);
+      const json = (await response.json()) as AqiData;
+      setData(json);
     } catch (err) {
       console.warn('[useAqi] API fetch warning, using regional fallback:', err);
-      // Resilient fallback dataset so UI never crashes or shows broken screen
-      setData({
-        aqi: 172,
-        station: { name: city ? `${city} Monitoring Station` : 'Regional Urban Station', geo: [28.6139, 77.209] },
-        dominentpol: 'pm25',
-        iaqi: {
-          pm25: { v: 92 },
-          pm10: { v: 148 },
-          o3: { v: 34 },
-          no2: { v: 42 },
-          so2: { v: 14 },
-          co: { v: 1.1 },
-        },
-        time: { s: new Date().toISOString(), tz: '+05:30' },
-        forecast: {
-          daily: {
-            pm25: [
-              { avg: 172, day: 'Today', max: 210, min: 140 },
-              { avg: 180, day: 'Tomorrow', max: 225, min: 145 },
-              { avg: 160, day: 'Day 3', max: 195, min: 130 },
-            ],
-          },
-        },
-      } as unknown as AqiData);
+      setData(createFallbackAqiData(city));
     } finally {
       setLoading(false);
     }

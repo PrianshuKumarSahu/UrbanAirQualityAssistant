@@ -2,20 +2,56 @@
 // BreatheSafe - Core TypeScript Type Definitions
 // ============================================================================
 
-/** Raw AQI data returned from the WAQI API */
+/** Daily forecast data point for AQI / PM2.5 */
+export interface ForecastDay {
+  day: string;
+  avg: number;
+  max?: number;
+  min?: number;
+  aqi?: number;
+}
+
+/** Pollutant measurements returned by WAQI or normalized fallback */
+export interface PollutantValues {
+  pm25?: number;
+  pm10?: number;
+  o3?: number;
+  no2?: number;
+  so2?: number;
+  co?: number;
+  [key: string]: number | undefined;
+}
+
+/** Raw IAQI pollutant entry shape from WAQI */
+export interface IaqiEntry {
+  v: number;
+}
+
+/** Standardized AQI data returned from /api/aqi and WAQI helpers */
 export interface AqiData {
   aqi: number;
   station: { name: string; geo: [number, number] };
+  city?: { name: string; geo?: [number, number]; url?: string; location?: string };
   dominentpol: string;
-  iaqi: Record<string, { v: number }>;
-  time: { s: string; tz: string };
-  forecast?: {
-    daily: Record<
-      string,
-      Array<{ avg: number; day: string; max: number; min: number }>
-    >;
-  };
+  dominantPol?: string;
+  pollutants?: PollutantValues;
+  iaqi: Record<string, IaqiEntry>;
+  time: { s: string; tz: string; iso?: string };
+  forecast?:
+    | ForecastDay[]
+    | {
+        daily?: Record<string, ForecastDay[]>;
+      };
+  raw?: Record<string, unknown>;
 }
+
+/** Semantic badge variant mapped from AQI severity */
+export type AqiBadgeVariant =
+  | 'good'
+  | 'moderate'
+  | 'unhealthy'
+  | 'veryUnhealthy'
+  | 'hazardous';
 
 /** Categorized AQI level with display metadata */
 export interface AqiLevel {
@@ -41,12 +77,25 @@ export interface UserProfile {
   created_at: string;
 }
 
+/** Local session user representation used across Navbar and Auth UI */
+export interface SessionUser {
+  name: string;
+  email: string;
+}
+
 /** A single message in the AI chat conversation */
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+}
+
+/** Context payload passed to /api/chat */
+export interface ChatContext {
+  location?: string;
+  aqi?: number;
+  pollutants?: PollutantValues;
 }
 
 /** A generated daily routine plan tied to AQI conditions */

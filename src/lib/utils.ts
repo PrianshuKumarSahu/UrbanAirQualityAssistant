@@ -4,15 +4,7 @@
 
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { AqiLevel } from '@/types';
-
-export function getAqiColor(aqi: number): string {
-  return getAqiLevel(aqi).color;
-}
-
-export function getAqiLabel(aqi: number): string {
-  return getAqiLevel(aqi).level;
-}
+import type { AqiBadgeVariant, AqiLevel } from '@/types';
 
 /**
  * Merges Tailwind CSS classes intelligently, resolving conflicts.
@@ -20,6 +12,42 @@ export function getAqiLabel(aqi: number): string {
  */
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
+}
+
+/**
+ * Returns the primary hex color associated with a given AQI value.
+ */
+export function getAqiColor(aqi: number): string {
+  return getAqiLevel(aqi).color;
+}
+
+/**
+ * Returns the human-readable category label for a given AQI value.
+ */
+export function getAqiLabel(aqi: number): string {
+  return getAqiLevel(aqi).level;
+}
+
+/**
+ * Maps an AQI value to a UI Badge variant.
+ */
+export function getAqiBadgeVariant(aqi: number): AqiBadgeVariant {
+  if (aqi <= 50) return 'good';
+  if (aqi <= 100) return 'moderate';
+  if (aqi <= 200) return 'unhealthy';
+  if (aqi <= 300) return 'veryUnhealthy';
+  return 'hazardous';
+}
+
+/**
+ * Maps an AQI value to a semantic Tailwind text color class.
+ */
+export function getAqiTextClass(aqi: number): string {
+  if (aqi <= 50) return 'text-green-400';
+  if (aqi <= 100) return 'text-yellow-400';
+  if (aqi <= 150) return 'text-orange-400';
+  if (aqi <= 200) return 'text-red-400';
+  return 'text-purple-400';
 }
 
 /**
@@ -140,14 +168,56 @@ export function formatNumber(num: number): string {
 }
 
 /**
- * Sanitizes user input by stripping HTML tags and limiting length.
- * Prevents XSS and excessively long payloads.
+ * Sanitizes user input by stripping HTML tags, control characters,
+ * and limiting length to prevent XSS and excessively long payloads.
  */
 export function sanitizeInput(input: string): string {
-  // Strip all HTML tags
-  const stripped = input.replace(/<[^>]*>/g, '');
-  // Trim whitespace and cap at 1000 characters
+  if (typeof input !== 'string') return '';
+  // Strip HTML tags and non-printable control chars (except newlines/tabs)
+  const stripped = input
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
   return stripped.trim().slice(0, 1000);
+}
+
+/**
+ * Validates that a redirect target is a safe relative internal path,
+ * preventing open-redirect vulnerabilities (e.g. `//evil.com`).
+ */
+export function sanitizeSafeRedirect(
+  path: string | null | undefined,
+  fallback = '/dashboard'
+): string {
+  if (!path || typeof path !== 'string') return fallback;
+  const trimmed = path.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+/**
+ * Safely extracts an error message from an unknown thrown value.
+ */
+export function getErrorMessage(
+  error: unknown,
+  fallback = 'An unexpected error occurred'
+): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === 'string' && error.trim()) {
+    return error;
+  }
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof (error as { message: unknown }).message === 'string'
+  ) {
+    return (error as { message: string }).message;
+  }
+  return fallback;
 }
 
 /**

@@ -1,17 +1,18 @@
 // ============================================================================
 // BreatheSafe - WAQI (World Air Quality Index) API Client
 // ============================================================================
-// Wraps the WAQI JSON API with typed helpers, error handling,
-// and a simple in-memory cache (10-minute TTL).
+// Wraps the WAQI JSON API with strict TypeScript types, error handling,
+// and an in-memory cache (10-minute TTL).
 // ============================================================================
 
-import type { AqiData } from '@/types';
+import type { AqiData, ForecastDay, IaqiEntry, PollutantValues } from '@/types';
+import { createFallbackAqiData } from '@/lib/aqi-fallback';
 
 const WAQI_BASE = 'https://api.waqi.info';
 const WAQI_TOKEN = process.env.WAQI_API_TOKEN;
 
 // ---------------------------------------------------------------------------
-// Cache layer — simple Map with 10-minute TTL
+// Cache layer — Map with 10-minute TTL
 // ---------------------------------------------------------------------------
 
 interface CacheEntry<T> {
@@ -36,27 +37,51 @@ function setCache<T>(key: string, data: T): void {
   cache.set(key, { data, timestamp: Date.now() });
 }
 
+/** Clears the WAQI in-memory cache (primarily used for unit tests). */
+export function clearAqiCache(): void {
+  cache.clear();
+}
+
 // ---------------------------------------------------------------------------
-// Internal helpers
+// Raw WAQI Response Shapes
 // ---------------------------------------------------------------------------
+
+export interface RawWaqiData {
+  aqi?: number | string;
+  city?: { name?: string; geo?: [number, number]; url?: string; location?: string };
+  station?: { name?: string; geo?: [number, number] } | string;
+  attributions?: Array<{ name?: string; url?: string }>;
+  dominentpol?: string;
+  iaqi?: Record<string, IaqiEntry>;
+  pollutants?: PollutantValues;
+  time?: { s?: string; tz?: string; iso?: string } | string;
+  forecast?: {
+    daily?: {
+      pm25?: ForecastDay[];
+      [key: string]: ForecastDay[] | undefined;
+    };
+  } | ForecastDay[];
+}
 
 interface WaqiResponse {
   status: string;
-  data: AqiData & { aqi: number };
+  data: RawWaqiData;
+}
+
+export interface WaqiStationSearchItem {
+  uid: number;
+  aqi: string;
+  station: { name: string; geo: [number, number]; url: string };
+  time: { stime: string; tz: string };
 }
 
 interface WaqiSearchResult {
   status: string;
-  data: Array<{
-    uid: number;
-    aqi: string;
-    station: { name: string; geo: [number, number]; url: string };
-    time: { stime: string; tz: string };
-  }>;
+  data: WaqiStationSearchItem[];
 }
 
 /**
- * Generic fetcher with error handling.
+ * Generic fetcher with timeout and error handling.
  */
 async function waqiFetch<T>(url: string): Promise<T> {
   if (!WAQI_TOKEN) {
@@ -73,55 +98,41 @@ async function waqiFetch<T>(url: string): Promise<T> {
     );
   }
 
-  const json = (await response.json()) as T;
-  return json;
-}
-
-// ---------------------------------------------------------------------------
-// Parsed pollutant data shape
-// ---------------------------------------------------------------------------
-
-export interface ParsedAqiData {
-  aqi: number;
-  station: string;
-  pollutants: {
-    pm25?: number;
-    pm10?: number;
-    o3?: number;
-    no2?: number;
-    so2?: number;
-    co?: number;
-  };
-  time: string;
-  dominantPol: string;
-  raw: AqiData;
+  return (await response.json()) as T;
 }
 
 /**
- * Transforms raw WAQI response data into a clean, resilient shape.
+ * Extracts a numeric pollutant value safely from iaqi or pollutants payload.
  */
-function parseAqiData(data: any): any {
+function extractPollutant(
+  iaqi: Record<string, IaqiEntry> | undefined,
+  pollutants: PollutantValues | undefined,
+  key: keyof PollutantValues
+): number | undefined {
+  const fromIaqi = iaqi?.[String(key)]?.v;
+  if (typeof fromIaqi === 'number') return fromIaqi;
+  const fromPollutants = pollutants?.[key];
+  return typeof fromPollutants === 'number' ? fromPollutants : undefined;
+}
+
+/**
+ * Transforms raw WAQI response data into a strictly typed, resilient AqiData shape.
+ */
+export function parseAqiData(data: RawWaqiData | null | undefined): AqiData {
   if (!data) {
-    return {
-      aqi: 120,
-      station: { name: 'Regional Air Quality Station', geo: [28.6139, 77.209] },
-      city: { name: 'Regional Metro' },
-      pollutants: { pm25: 85, pm10: 140, no2: 35, o3: 28 },
-      iaqi: { pm25: { v: 85 }, pm10: { v: 140 }, no2: { v: 35 }, o3: { v: 28 } },
-      forecast: [],
-      time: { s: new Date().toISOString(), tz: '+05:30' },
-      dominantPol: 'pm25',
-      dominentpol: 'pm25',
-      raw: {},
-    };
+    return createFallbackAqiData();
   }
 
   const stationName =
     data.city?.name ||
-    data.station?.name ||
-    (typeof data.station === 'string' ? data.station : null) ||
+    (typeof data.station === 'object' ? data.station?.name : data.station) ||
     data.attributions?.[0]?.name ||
     'Local Monitoring Station';
+
+  const stationGeo: [number, number] =
+    data.city?.geo ||
+    (typeof data.station === 'object' ? data.station?.geo : undefined) ||
+    [0, 0];
 
   const timeStr =
     typeof data.time === 'object' && data.time !== null
@@ -130,27 +141,45 @@ function parseAqiData(data: any): any {
       ? data.time
       : new Date().toISOString();
 
+  const timeTz =
+    typeof data.time === 'object' && data.time !== null && data.time.tz
+      ? data.time.tz
+      : '+05:30';
+
+  const parsedAqi =
+    typeof data.aqi === 'number'
+      ? data.aqi
+      : typeof data.aqi === 'string' && !Number.isNaN(Number(data.aqi))
+      ? Number(data.aqi)
+      : 125;
+
+  const forecastList: ForecastDay[] = Array.isArray(data.forecast)
+    ? data.forecast
+    : data.forecast?.daily?.pm25 ?? [];
+
+  const dominantPol = data.dominentpol || 'pm25';
+
   return {
-    aqi: typeof data.aqi === 'number' ? data.aqi : 125,
+    aqi: parsedAqi,
     station: {
       name: stationName,
-      geo: data.city?.geo || data.station?.geo || [0, 0],
+      geo: stationGeo,
     },
-    city: data.city || { name: stationName },
+    city: data.city ? { ...data.city, name: data.city.name ?? stationName } : { name: stationName },
     pollutants: {
-      pm25: data.iaqi?.pm25?.v ?? (typeof data.pollutants?.pm25 === 'number' ? data.pollutants.pm25 : undefined),
-      pm10: data.iaqi?.pm10?.v ?? (typeof data.pollutants?.pm10 === 'number' ? data.pollutants.pm10 : undefined),
-      o3: data.iaqi?.o3?.v ?? (typeof data.pollutants?.o3 === 'number' ? data.pollutants.o3 : undefined),
-      no2: data.iaqi?.no2?.v ?? (typeof data.pollutants?.no2 === 'number' ? data.pollutants.no2 : undefined),
-      so2: data.iaqi?.so2?.v ?? (typeof data.pollutants?.so2 === 'number' ? data.pollutants.so2 : undefined),
-      co: data.iaqi?.co?.v ?? (typeof data.pollutants?.co === 'number' ? data.pollutants.co : undefined),
+      pm25: extractPollutant(data.iaqi, data.pollutants, 'pm25'),
+      pm10: extractPollutant(data.iaqi, data.pollutants, 'pm10'),
+      o3: extractPollutant(data.iaqi, data.pollutants, 'o3'),
+      no2: extractPollutant(data.iaqi, data.pollutants, 'no2'),
+      so2: extractPollutant(data.iaqi, data.pollutants, 'so2'),
+      co: extractPollutant(data.iaqi, data.pollutants, 'co'),
     },
     iaqi: data.iaqi || {},
-    forecast: data.forecast?.daily?.pm25 || data.forecast?.daily || data.forecast || [],
-    time: { s: timeStr, tz: data.time?.tz || '+05:30' },
-    dominantPol: data.dominentpol || 'pm25',
-    dominentpol: data.dominentpol || 'pm25',
-    raw: data,
+    forecast: forecastList,
+    time: { s: timeStr, tz: timeTz },
+    dominantPol,
+    dominentpol: dominantPol,
+    raw: data as Record<string, unknown>,
   };
 }
 
@@ -162,9 +191,9 @@ function parseAqiData(data: any): any {
  * Fetches AQI data for a given city name.
  * Results are cached for 10 minutes.
  */
-export async function getAqiByCity(city: string): Promise<ParsedAqiData> {
+export async function getAqiByCity(city: string): Promise<AqiData> {
   const cacheKey = `city:${city.toLowerCase()}`;
-  const cached = getCached<ParsedAqiData>(cacheKey);
+  const cached = getCached<AqiData>(cacheKey);
   if (cached) return cached;
 
   const url = `${WAQI_BASE}/feed/${encodeURIComponent(city)}/?token=${WAQI_TOKEN}`;
@@ -183,12 +212,9 @@ export async function getAqiByCity(city: string): Promise<ParsedAqiData> {
  * Fetches AQI data for geographic coordinates.
  * Results are cached for 10 minutes.
  */
-export async function getAqiByGeo(
-  lat: number,
-  lng: number
-): Promise<ParsedAqiData> {
+export async function getAqiByGeo(lat: number, lng: number): Promise<AqiData> {
   const cacheKey = `geo:${lat.toFixed(4)},${lng.toFixed(4)}`;
-  const cached = getCached<ParsedAqiData>(cacheKey);
+  const cached = getCached<AqiData>(cacheKey);
   if (cached) return cached;
 
   const url = `${WAQI_BASE}/feed/geo:${lat};${lng}/?token=${WAQI_TOKEN}`;
@@ -209,9 +235,9 @@ export async function getAqiByGeo(
  * Fetches detailed data for a specific monitoring station.
  * Results are cached for 10 minutes.
  */
-export async function getAqiFeed(stationId: string): Promise<ParsedAqiData> {
+export async function getAqiFeed(stationId: string): Promise<AqiData> {
   const cacheKey = `station:${stationId}`;
-  const cached = getCached<ParsedAqiData>(cacheKey);
+  const cached = getCached<AqiData>(cacheKey);
   if (cached) return cached;
 
   const url = `${WAQI_BASE}/feed/@${encodeURIComponent(stationId)}/?token=${WAQI_TOKEN}`;
@@ -232,16 +258,9 @@ export async function getAqiFeed(stationId: string): Promise<ParsedAqiData> {
  * Searches for air quality monitoring stations by keyword.
  * Results are cached for 10 minutes.
  */
-export async function searchStations(keyword: string): Promise<
-  Array<{
-    uid: number;
-    aqi: string;
-    station: { name: string; geo: [number, number]; url: string };
-    time: { stime: string; tz: string };
-  }>
-> {
+export async function searchStations(keyword: string): Promise<WaqiStationSearchItem[]> {
   const cacheKey = `search:${keyword.toLowerCase()}`;
-  const cached = getCached<WaqiSearchResult['data']>(cacheKey);
+  const cached = getCached<WaqiStationSearchItem[]>(cacheKey);
   if (cached) return cached;
 
   const url = `${WAQI_BASE}/search/?keyword=${encodeURIComponent(keyword)}&token=${WAQI_TOKEN}`;
