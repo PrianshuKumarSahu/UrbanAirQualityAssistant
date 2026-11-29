@@ -107,9 +107,9 @@ function PollutantSkeleton() {
       aria-busy="true"
       aria-label="Loading pollutant levels"
     >
-      {Array.from({ length: 6 }).map((_, i) => (
+      {POLLUTANT_META.map((meta) => (
         <div
-          key={i}
+          key={meta.key}
           className="rounded-xl bg-white/[0.03] border border-white/[0.06] p-4 animate-pulse"
         >
           <div className="h-3 w-14 bg-white/10 rounded mb-3" />

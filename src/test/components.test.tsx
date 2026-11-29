@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -12,8 +12,20 @@ import { AqiCard } from '@/components/dashboard/AqiCard';
 import { PollutantBreakdown } from '@/components/dashboard/PollutantBreakdown';
 import { ChatInput } from '@/components/chat/ChatInput';
 import { ImpactCalculator } from '@/components/impact/ImpactCalculator';
+import { Navbar } from '@/components/layout/Navbar';
+import { Footer } from '@/components/layout/Footer';
+import { clearDemoSession, setDemoSession } from '@/lib/auth-session';
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/dashboard',
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 describe('BreatheSafe UI & Accessibility Components', () => {
+  beforeEach(() => {
+    clearDemoSession();
+  });
+
   describe('Button component', () => {
     it('renders with children and primary variant', () => {
       render(<Button variant="primary">Generate Plan</Button>);
@@ -74,6 +86,24 @@ describe('BreatheSafe UI & Accessibility Components', () => {
     });
   });
 
+  describe('Layout Navigation & Footer', () => {
+    it('displays authenticated demo user profile instead of Login/Sign Up links', () => {
+      setDemoSession();
+      render(<Navbar />);
+      expect(screen.getByText('Alex & Jordan (Demo Family)')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Login$/i })).not.toBeInTheDocument();
+    });
+
+    it('renders Footer landmark with WHO and GitHub links', () => {
+      render(<Footer />);
+      expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /WHO Air Quality Guidelines/i })).toHaveAttribute(
+        'rel',
+        'noopener noreferrer'
+      );
+    });
+  });
+
   describe('Dashboard Components', () => {
     it('renders appropriate health tips for hazardous conditions', () => {
       render(<HealthTips aqi={220} />);
@@ -128,14 +158,13 @@ describe('BreatheSafe UI & Accessibility Components', () => {
       const checkboxes = screen.getAllByRole('checkbox');
       expect(checkboxes.length).toBe(10);
 
-      // Clean heating action is unchecked initially; clicking it increases CO2 saved
       const cleanHeatingCheckbox = screen.getByRole('checkbox', {
         name: /Switch to heat pump/i,
       });
       expect(cleanHeatingCheckbox).toHaveAttribute('aria-checked', 'false');
       fireEvent.click(cleanHeatingCheckbox);
       expect(cleanHeatingCheckbox).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByText('215')).toBeInTheDocument(); // 85 + 130 kg CO2 saved
+      expect(screen.getByText('215')).toBeInTheDocument();
     });
   });
 });

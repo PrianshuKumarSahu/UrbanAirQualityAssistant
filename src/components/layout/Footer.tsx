@@ -87,9 +87,9 @@ export function Footer() {
 
           {/* Product */}
           <div>
-            <h4 className="text-sm font-display font-semibold text-white/85 mb-4">
+            <h2 className="text-sm font-display font-semibold text-white/85 mb-4">
               Features
-            </h4>
+            </h2>
             <ul className="space-y-2.5">
               {PRODUCT_LINKS.map((l) => (
                 <li key={l.label}>
@@ -106,9 +106,9 @@ export function Footer() {
 
           {/* Resources */}
           <div>
-            <h4 className="text-sm font-display font-semibold text-white/85 mb-4">
+            <h2 className="text-sm font-display font-semibold text-white/85 mb-4">
               Resources
-            </h4>
+            </h2>
             <ul className="space-y-2.5">
               {RESOURCE_LINKS.map((l) => (
                 <li key={l.label}>
@@ -137,9 +137,9 @@ export function Footer() {
 
           {/* About */}
           <div>
-            <h4 className="text-sm font-display font-semibold text-white/85 mb-4">
+            <h2 className="text-sm font-display font-semibold text-white/85 mb-4">
               Project
-            </h4>
+            </h2>
             <ul className="space-y-2.5">
               {ABOUT_LINKS.map((l) => (
                 <li key={l.label}>

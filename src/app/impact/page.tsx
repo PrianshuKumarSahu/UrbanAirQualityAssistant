@@ -3,18 +3,14 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
-  BarChart3,
-  Globe2,
   Users,
   Award,
   Sparkles,
   TreePine,
-  ShieldAlert,
   Wind,
 } from 'lucide-react';
 import { ImpactCalculator } from '@/components/impact/ImpactCalculator';
 import { Card } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
 
 export default function ImpactPage() {
   return (

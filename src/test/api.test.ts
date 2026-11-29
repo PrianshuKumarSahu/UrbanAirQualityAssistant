@@ -4,9 +4,11 @@ import { GET as healthGet } from '@/app/api/health/route';
 import { GET as aqiGet } from '@/app/api/aqi/route';
 import { POST as chatPost } from '@/app/api/chat/route';
 import { POST as routinesPost } from '@/app/api/routines/route';
+import { POST as impactPost } from '@/app/api/impact/route';
+import { GET as authCallbackGet } from '@/app/auth/callback/route';
 import { middleware, resetRateLimitStore } from '@/middleware';
 
-describe('BreatheSafe API Routes & Security Middleware', () => {
+describe('BreatheSafe API Routes, Auth Callback & Security Middleware', () => {
   describe('GET /api/health', () => {
     it('returns operational status 200', async () => {
       const res = await healthGet();
@@ -43,6 +45,15 @@ describe('BreatheSafe API Routes & Security Middleware', () => {
   });
 
   describe('POST /api/chat', () => {
+    it('rejects malformed JSON with 400 Bad Request', async () => {
+      const req = new NextRequest('http://localhost:3000/api/chat', {
+        method: 'POST',
+        body: '{invalid-json',
+      });
+      const res = await chatPost(req);
+      expect(res.status).toBe(400);
+    });
+
     it('rejects empty or tag-only messages with 400 Bad Request', async () => {
       const req = new NextRequest('http://localhost:3000/api/chat', {
         method: 'POST',
@@ -68,6 +79,15 @@ describe('BreatheSafe API Routes & Security Middleware', () => {
   });
 
   describe('POST /api/routines', () => {
+    it('rejects malformed JSON with 400 Bad Request', async () => {
+      const req = new NextRequest('http://localhost:3000/api/routines', {
+        method: 'POST',
+        body: '{not-valid',
+      });
+      const res = await routinesPost(req);
+      expect(res.status).toBe(400);
+    });
+
     it('generates structured routine activities and clamps AQI bounds', async () => {
       const req = new NextRequest('http://localhost:3000/api/routines', {
         method: 'POST',
@@ -90,6 +110,50 @@ describe('BreatheSafe API Routes & Security Middleware', () => {
     });
   });
 
+  describe('POST /api/impact', () => {
+    it('rejects malformed JSON with 400 Bad Request', async () => {
+      const req = new NextRequest('http://localhost:3000/api/impact', {
+        method: 'POST',
+        body: '{broken',
+      });
+      const res = await impactPost(req);
+      expect(res.status).toBe(400);
+    });
+
+    it('computes environmental metrics and summary report', async () => {
+      const req = new NextRequest('http://localhost:3000/api/impact', {
+        method: 'POST',
+        body: JSON.stringify({
+          habitIds: ['solo_drive'],
+          actionIds: ['metro_carpool', 'hepa_purifier'],
+        }),
+      });
+      const res = await impactPost(req);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        metrics: { totalCo2Saved: number; healthScore: number };
+        summary: string;
+      };
+      expect(body.metrics.totalCo2Saved).toBe(85);
+      expect(body.metrics.healthScore).toBe(80);
+      expect(body.summary).toContain('Impact');
+    });
+  });
+
+  describe('GET /auth/callback (Open Redirect Guard)', () => {
+    it('blocks external protocol-relative redirects and defaults to /dashboard', async () => {
+      const req = new NextRequest('http://localhost:3000/auth/callback?next=//evil.com');
+      const res = await authCallbackGet(req);
+      expect(res.headers.get('location')).toBe('http://localhost:3000/dashboard');
+    });
+
+    it('allows safe internal redirect paths', async () => {
+      const req = new NextRequest('http://localhost:3000/auth/callback?next=/routines');
+      const res = await authCallbackGet(req);
+      expect(res.headers.get('location')).toBe('http://localhost:3000/routines');
+    });
+  });
+
   describe('Security Middleware', () => {
     beforeEach(() => {
       resetRateLimitStore();
@@ -105,6 +169,7 @@ describe('BreatheSafe API Routes & Security Middleware', () => {
       expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
       expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=63072000');
       expect(res.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('Content-Security-Policy')).toContain("object-src 'none'");
     });
 
     it('returns HTTP 429 when per-IP rate limit exceeds 60 requests/min', () => {

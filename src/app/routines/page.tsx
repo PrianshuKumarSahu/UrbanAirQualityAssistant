@@ -6,7 +6,6 @@ import {
   Clock,
   Sparkles,
   Leaf,
-  CheckCircle2,
   BookmarkCheck,
   RefreshCw,
   AlertTriangle,
@@ -15,70 +14,15 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { SelectableOptionCard } from '@/components/impact/SelectableOptionCard';
 import { useAqi } from '@/hooks/useAqi';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import { getAqiBadgeVariant, getAqiLevel } from '@/lib/utils';
+import {
+  DEFAULT_DAILY_ROUTINE,
+  ROUTINE_PREFERENCE_OPTIONS,
+} from '@/data/routines';
 import type { RoutineActivity } from '@/types';
-
-const PREFERENCE_OPTIONS = [
-  { id: 'children', label: 'Young children or toddlers in home' },
-  { id: 'elderly_asthma', label: 'Elderly or individuals with asthma/allergies' },
-  { id: 'wfh', label: 'Work from home / remote setup' },
-  { id: 'transit_commute', label: 'Rely on daily public or road transit' },
-  { id: 'workout_habit', label: 'Daily physical exercise or workout routine' },
-  { id: 'home_cooking', label: 'Cook multiple hot meals daily indoors' },
-];
-
-const INITIAL_ROUTINE: RoutineActivity[] = [
-  {
-    time: '06:30 - 07:15',
-    activity: 'Morning Indoor Mobility & Hydration',
-    location: 'indoor',
-    emission_level: 'low',
-    alternative: 'Avoid sunrise outdoor walking during winter thermal inversion',
-    impact_note: 'Morning inversion traps surface particulates at 3x midday concentrations.',
-  },
-  {
-    time: '08:00 - 08:45',
-    activity: 'Clean Commute via Metro with N95 Mask',
-    location: 'outdoor',
-    emission_level: 'low',
-    alternative: 'Carpool or request remote morning hours if AQI > 250',
-    impact_note: 'Reduces personal tailpipe emissions by 80% while shielding airway epithelial cells.',
-  },
-  {
-    time: '12:00 - 13:00',
-    activity: 'Midday Sunlight Break in Filtered Facility',
-    location: 'indoor',
-    emission_level: 'low',
-    alternative: 'Brief outdoor exposure permissible only when sun disperses ground smog',
-    impact_note: 'Provides vital circadian light sync without heavy PM2.5 inhalation.',
-  },
-  {
-    time: '18:00 - 19:00',
-    activity: 'Return Trip avoiding Major Traffic Intersections',
-    location: 'outdoor',
-    emission_level: 'low',
-    alternative: 'Travel slightly off-peak to minimize stationary tailpipe fumes',
-    impact_note: 'Idling traffic creates toxic VOC micro-climates that aggravate lungs.',
-  },
-  {
-    time: '19:30 - 20:30',
-    activity: 'Low-Emission Induction Cooking with Range Hood Active',
-    location: 'indoor',
-    emission_level: 'low',
-    alternative: 'Utilize covered steaming/boiling rather than high-heat open pan frying',
-    impact_note: 'Cuts indoor PM2.5 spikes by up to 70%, keeping bedtime air pure.',
-  },
-  {
-    time: '21:30 - 22:30',
-    activity: 'Nighttime Bedroom HEPA Pre-Filtration & Sealing',
-    location: 'indoor',
-    emission_level: 'low',
-    alternative: 'Run air purifier on silent mode with doors and windows latched',
-    impact_note: 'Protects cardiovascular recovery and reduces nocturnal bronchospasms.',
-  },
-];
 
 /**
  * GenAI low-emission daily routine planner adapted to live local AQI telemetry
@@ -99,7 +43,7 @@ export default function RoutinesPage() {
     'transit_commute',
   ]);
   const [loading, setLoading] = useState(false);
-  const [routine, setRoutine] = useState<RoutineActivity[]>(INITIAL_ROUTINE);
+  const [routine, setRoutine] = useState<RoutineActivity[]>([...DEFAULT_DAILY_ROUTINE]);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const togglePref = (id: string) => {
@@ -120,7 +64,7 @@ export default function RoutinesPage() {
           aqi,
           location: aqiData?.station?.name || 'Urban Region',
           preferences: selectedPrefs.map(
-            (id) => PREFERENCE_OPTIONS.find((p) => p.id === id)?.label || id
+            (id) => ROUTINE_PREFERENCE_OPTIONS.find((p) => p.id === id)?.label || id
           ),
         }),
       });
@@ -142,8 +86,8 @@ export default function RoutinesPage() {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('breathesafe_saved_routine', JSON.stringify(routine));
-      } catch {
-        // Ignore storage quota errors
+      } catch (storageErr) {
+        console.warn('[RoutinesPage] Could not save routine locally:', storageErr);
       }
     }
     setSavedSuccess(true);
@@ -153,7 +97,6 @@ export default function RoutinesPage() {
   return (
     <div className="min-h-screen px-4 sm:px-6 lg:px-16 pt-28 pb-20">
       <div className="max-w-6xl mx-auto space-y-10">
-        {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -172,7 +115,6 @@ export default function RoutinesPage() {
           </p>
         </motion.div>
 
-        {/* Current Condition Card */}
         <Card className="p-6 gradient-border">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -215,7 +157,6 @@ export default function RoutinesPage() {
           </div>
         </Card>
 
-        {/* Preferences Selector */}
         <Card className="p-6">
           <h2 className="text-base font-semibold text-white mb-2 flex items-center gap-2">
             <Leaf className="w-4 h-4 text-brand-400" aria-hidden="true" />
@@ -230,35 +171,16 @@ export default function RoutinesPage() {
             role="group"
             aria-label="Household and lifestyle preferences"
           >
-            {PREFERENCE_OPTIONS.map((pref) => {
-              const active = selectedPrefs.includes(pref.id);
-              return (
-                <button
-                  key={pref.id}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={active}
-                  onClick={() => togglePref(pref.id)}
-                  className={`p-3 rounded-xl border text-left transition-all flex items-center gap-3 ${
-                    active
-                      ? 'bg-brand-500/10 border-brand-500/40 text-white'
-                      : 'bg-white/[0.02] border-white/5 text-white/60 hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <div
-                    aria-hidden="true"
-                    className={`w-4 h-4 rounded flex items-center justify-center border text-xs shrink-0 ${
-                      active
-                        ? 'bg-brand-500 border-brand-400 text-black'
-                        : 'border-white/20 bg-white/5'
-                    }`}
-                  >
-                    {active && <CheckCircle2 className="w-3.5 h-3.5 stroke-[3]" />}
-                  </div>
-                  <span className="text-xs font-medium">{pref.label}</span>
-                </button>
-              );
-            })}
+            {ROUTINE_PREFERENCE_OPTIONS.map((pref) => (
+              <SelectableOptionCard
+                key={pref.id}
+                id={pref.id}
+                label={pref.label}
+                checked={selectedPrefs.includes(pref.id)}
+                onToggle={togglePref}
+                compact
+              />
+            ))}
           </div>
 
           <div className="mt-5 flex justify-end">
@@ -274,7 +196,6 @@ export default function RoutinesPage() {
           </div>
         </Card>
 
-        {/* Routine Timeline */}
         <section aria-label="Recommended daily schedule" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -301,12 +222,12 @@ export default function RoutinesPage() {
           </div>
 
           <div className="space-y-3 relative before:absolute before:inset-0 before:left-4 sm:before:left-6 before:w-0.5 before:bg-white/10 before:z-0">
-            {routine.map((item, idx) => (
+            {routine.map((item) => (
               <motion.div
-                key={`${item.time}-${idx}`}
+                key={`${item.time}-${item.activity}`}
                 initial={{ opacity: 0, x: -12 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: idx * 0.08 }}
+                transition={{ duration: 0.3 }}
                 className="relative z-10 pl-10 sm:pl-14"
               >
                 <div
@@ -320,9 +241,7 @@ export default function RoutinesPage() {
                       <span className="text-xs font-mono font-semibold text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-md">
                         {item.time}
                       </span>
-                      <h3 className="font-semibold text-white text-base">
-                        {item.activity}
-                      </h3>
+                      <h3 className="font-semibold text-white text-base">{item.activity}</h3>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -332,7 +251,7 @@ export default function RoutinesPage() {
                       >
                         {item.location === 'indoor' ? 'Indoor Space' : 'Outdoor Transit'}
                       </Badge>
-                      <span className="text-[11px] text-white/50 uppercase tracking-wider font-mono">
+                      <span className="text-[11px] text-white/55 uppercase tracking-wider font-mono">
                         Emission: {item.emission_level}
                       </span>
                     </div>
@@ -345,9 +264,7 @@ export default function RoutinesPage() {
                         aria-hidden="true"
                       />
                       <div>
-                        <span className="font-semibold text-amber-300">
-                          Smog Alternative:{' '}
-                        </span>
+                        <span className="font-semibold text-amber-300">Smog Alternative: </span>
                         {item.alternative}
                       </div>
                     </div>

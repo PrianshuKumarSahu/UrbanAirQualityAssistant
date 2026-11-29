@@ -15,9 +15,11 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { createBrowserClient } from '@/lib/supabase/client';
+import { AUTH_CHANGE_EVENT, DEMO_ACCOUNT, setDemoSession } from '@/lib/auth-session';
 import { getErrorMessage } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
 
 /**
  * Authentication page supporting standard Supabase Sign In / Sign Up,
@@ -35,23 +37,13 @@ export default function AuthPage() {
 
   const fillSampleAccount = () => {
     setIsSignUp(false);
-    setEmail('demo@breathesafe.org');
-    setPassword('DemoPassword123!');
+    setEmail(DEMO_ACCOUNT.email);
+    setPassword(DEMO_ACCOUNT.password);
     setError(null);
   };
 
   const loginAsDemo = () => {
-    if (typeof window !== 'undefined') {
-      const demoData = {
-        name: 'Alex & Jordan (Demo Family)',
-        email: 'demo@breathesafe.org',
-      };
-      localStorage.setItem('breathesafe_demo_user', JSON.stringify(demoData));
-      document.cookie = `breathesafe_demo_user=${encodeURIComponent(
-        JSON.stringify(demoData)
-      )}; path=/; max-age=604800; SameSite=Lax`;
-      window.dispatchEvent(new Event('breathesafe_auth_change'));
-    }
+    setDemoSession();
     router.push('/dashboard');
     router.refresh();
   };
@@ -67,12 +59,9 @@ export default function AuthPage() {
 
     try {
       const supabase = createBrowserClient();
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
-        {
-          redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
-        }
-      );
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
+      });
       if (resetErr) throw resetErr;
       setSuccessMessage('Password reset instructions have been sent to your email.');
     } catch (err: unknown) {
@@ -101,9 +90,7 @@ export default function AuthPage() {
           email,
           password,
           options: {
-            data: {
-              full_name: fullName.trim(),
-            },
+            data: { full_name: fullName.trim() },
           },
         });
 
@@ -114,9 +101,7 @@ export default function AuthPage() {
             'Account created! Please check your email inbox to confirm your account.'
           );
         } else {
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new Event('breathesafe_auth_change'));
-          }
+          window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
           router.push('/dashboard');
           router.refresh();
         }
@@ -127,27 +112,23 @@ export default function AuthPage() {
         });
 
         if (signInError) {
-          if (
-            email.toLowerCase() === 'demo@breathesafe.org' ||
-            signInError.message?.toLowerCase().includes('email not confirmed')
-          ) {
+          const isDemoOrUnconfirmed =
+            email.toLowerCase() === DEMO_ACCOUNT.email ||
+            signInError.message?.toLowerCase().includes('email not confirmed');
+          if (isDemoOrUnconfirmed) {
             loginAsDemo();
             return;
           }
           throw signInError;
         }
 
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('breathesafe_auth_change'));
-        }
+        window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
         router.push('/dashboard');
         router.refresh();
       }
     } catch (err: unknown) {
       console.error('Auth error:', err);
-      setError(
-        getErrorMessage(err, 'Authentication failed. Please verify credentials.')
-      );
+      setError(getErrorMessage(err, 'Authentication failed. Please verify credentials.'));
     } finally {
       setLoading(false);
     }
@@ -155,7 +136,6 @@ export default function AuthPage() {
 
   return (
     <div className="min-h-screen px-4 flex items-center justify-center pt-20 pb-16 relative">
-      {/* Background radial glow */}
       <div
         className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-brand-500/10 rounded-full blur-[120px] pointer-events-none"
         aria-hidden="true"
@@ -168,7 +148,6 @@ export default function AuthPage() {
         className="w-full max-w-md relative z-10"
       >
         <Card className="p-8 gradient-border">
-          {/* Logo & Headline */}
           <div className="text-center mb-8">
             <Link
               href="/"
@@ -192,7 +171,6 @@ export default function AuthPage() {
             </p>
           </div>
 
-          {/* Toggle tabs */}
           <div
             className="flex p-1 rounded-xl bg-white/5 border border-white/5 mb-6"
             role="tablist"
@@ -247,10 +225,10 @@ export default function AuthPage() {
             </div>
             <div className="space-y-1 text-white/75 font-mono text-[11px] mb-3 bg-black/20 p-2.5 rounded-lg border border-white/5">
               <div>
-                <span className="text-white/45">Email:</span> demo@breathesafe.org
+                <span className="text-white/55">Email:</span> {DEMO_ACCOUNT.email}
               </div>
               <div>
-                <span className="text-white/45">Pass:</span> DemoPassword123!
+                <span className="text-white/55">Pass:</span> {DEMO_ACCOUNT.password}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -271,7 +249,6 @@ export default function AuthPage() {
             </div>
           </div>
 
-          {/* Notifications */}
           <AnimatePresence>
             {error && (
               <motion.div
@@ -301,91 +278,56 @@ export default function AuthPage() {
             )}
           </AnimatePresence>
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (
-              <div>
-                <label
-                  htmlFor="auth-full-name"
-                  className="block text-xs font-medium text-white/75 mb-1.5"
-                >
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/35"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="auth-full-name"
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Sarah Jenkins"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/35 focus:border-brand-500 focus:outline-none transition-all"
-                  />
-                </div>
-              </div>
+              <Input
+                id="auth-full-name"
+                label="Full Name"
+                type="text"
+                required
+                icon={User}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="e.g. Sarah Jenkins"
+              />
             )}
 
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-xs font-medium text-white/75 mb-1.5"
-              >
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/35"
-                  aria-hidden="true"
-                />
-                <input
-                  id="auth-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@domain.com"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/35 focus:border-brand-500 focus:outline-none transition-all"
-                />
-              </div>
-            </div>
+            <Input
+              id="auth-email"
+              label="Email Address"
+              type="email"
+              required
+              icon={Mail}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@domain.com"
+            />
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="auth-password"
-                  className="text-xs font-medium text-white/75"
-                >
+                <label htmlFor="auth-password" className="text-sm font-medium text-white/70">
                   Password
                 </label>
                 {!isSignUp && (
                   <button
                     type="button"
                     onClick={handleForgotPassword}
-                    className="text-[11px] text-brand-400 hover:text-brand-300"
+                    className="text-xs text-brand-400 hover:text-brand-300"
                   >
                     Forgot password?
                   </button>
                 )}
               </div>
-              <div className="relative">
-                <Lock
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/35"
-                  aria-hidden="true"
-                />
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/35 focus:border-brand-500 focus:outline-none transition-all"
-                />
-              </div>
+              <Input
+                id="auth-password"
+                type="password"
+                required
+                icon={Lock}
+                aria-label="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
             </div>
 
             <Button
@@ -410,14 +352,13 @@ export default function AuthPage() {
             </Button>
           </form>
 
-          {/* Privacy & terms */}
-          <div className="mt-6 text-center text-[11px] text-white/45">
+          <div className="mt-6 text-center text-[11px] text-white/50">
             By signing in, you agree to BreatheSafe&apos;s{' '}
-            <Link href="/#features" className="underline text-white/65 hover:text-white">
+            <Link href="/#features" className="underline text-white/70 hover:text-white">
               Terms of Service
             </Link>{' '}
             and{' '}
-            <Link href="/#how-it-works" className="underline text-white/65 hover:text-white">
+            <Link href="/#how-it-works" className="underline text-white/70 hover:text-white">
               Privacy Policy
             </Link>
             .

@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { cn, getAqiLevel, getAqiColor, getAqiLabel } from '@/lib/utils';
+import { getAqiColor, getAqiLabel } from '@/lib/utils';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -158,8 +158,8 @@ export function AqiGauge({ aqi, size = 'md', showLabel = true }: AqiGaugeProps) 
             style={{ backgroundColor: color }}
           />
           <span
-            className="font-semibold tracking-wide text-xs uppercase"
-            style={{ color }}
+            className="font-semibold tracking-wide uppercase"
+            style={{ color, fontSize: labelSize }}
           >
             {label}
           </span>

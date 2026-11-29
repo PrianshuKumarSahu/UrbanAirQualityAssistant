@@ -35,7 +35,8 @@ export function ChatMessage({ message }: ChatMessageProps) {
   }, [message.timestamp]);
 
   return (
-    <motion.div
+    <motion.article
+      aria-label={isUser ? 'Your message' : 'BreatheSafe AI response'}
       className={cn('group flex gap-3 max-w-[85%]', isUser ? 'ml-auto flex-row-reverse' : '')}
       initial={{ opacity: 0, x: isUser ? 24 : -24 }}
       animate={{ opacity: 1, x: 0 }}
@@ -80,7 +81,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
           <span
             suppressHydrationWarning
             className={cn(
-              'absolute -bottom-5 text-[10px] text-white/30 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap',
+              'absolute -bottom-5 text-[10px] text-white/50 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap',
               isUser ? 'right-0' : 'left-0',
             )}
           >
@@ -88,7 +89,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
           </span>
         )}
       </div>
-    </motion.div>
+    </motion.article>
   );
 }
 

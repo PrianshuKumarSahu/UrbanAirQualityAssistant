@@ -18,6 +18,12 @@ import { useAqi } from '@/hooks/useAqi';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import type { ForecastDay } from '@/types';
 
+const FORECAST_SKELETON_KEYS = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'] as const;
+
+function DashboardSkeletonBlock({ className }: { className?: string }) {
+  return <div className={cn('animate-pulse rounded-2xl bg-white/[0.04]', className)} />;
+}
+
 /**
  * Real-time urban air quality dashboard with city search, GPS auto-detection,
  * WHO pollutant comparison, health advisories, and 7-day forecast.
@@ -46,22 +52,18 @@ export default function DashboardPage() {
     requestLocation();
   }, [requestLocation]);
 
-  const Skeleton = ({ className }: { className?: string }) => (
-    <div className={cn('animate-pulse rounded-2xl bg-white/[0.04]', className)} />
-  );
-
   const forecastList: ForecastDay[] = Array.isArray(data?.forecast)
     ? data.forecast
     : data?.forecast?.daily?.pm25 ?? [];
 
-  const pollutantsData = data?.iaqi && Object.keys(data.iaqi).length > 0
-    ? data.iaqi
-    : data?.pollutants ?? {};
+  const pollutantsData =
+    data?.iaqi && Object.keys(data.iaqi).length > 0
+      ? data.iaqi
+      : data?.pollutants ?? {};
 
   return (
     <div className="min-h-screen px-4 sm:px-6 lg:px-16 pt-24 pb-16">
       <div className="max-w-7xl mx-auto">
-        {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -70,12 +72,9 @@ export default function DashboardPage() {
           <h1 className="font-display text-3xl sm:text-4xl font-bold">
             Air Quality <span className="gradient-text">Dashboard</span>
           </h1>
-          <p className="text-white/60 mt-2">
-            Monitor real-time air quality in your city
-          </p>
+          <p className="text-white/60 mt-2">Monitor real-time air quality in your city</p>
         </motion.div>
 
-        {/* Search bar */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -134,7 +133,6 @@ export default function DashboardPage() {
           )}
         </motion.div>
 
-        {/* Content */}
         <AnimatePresence mode="wait">
           {loading ? (
             <motion.div
@@ -147,13 +145,13 @@ export default function DashboardPage() {
               aria-label="Loading dashboard metrics"
             >
               <div className="grid md:grid-cols-3 gap-4">
-                <Skeleton className="md:col-span-2 h-64" />
-                <Skeleton className="h-64" />
+                <DashboardSkeletonBlock className="md:col-span-2 h-64" />
+                <DashboardSkeletonBlock className="h-64" />
               </div>
-              <Skeleton className="h-48" />
+              <DashboardSkeletonBlock className="h-48" />
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-                {Array.from({ length: 7 }).map((_, i) => (
-                  <Skeleton key={i} className="h-28" />
+                {FORECAST_SKELETON_KEYS.map((key) => (
+                  <DashboardSkeletonBlock key={key} className="h-28" />
                 ))}
               </div>
             </motion.div>
@@ -166,13 +164,8 @@ export default function DashboardPage() {
               className="glass-card p-12 text-center"
               role="alert"
             >
-              <AlertTriangle
-                className="w-10 h-10 text-red-400 mx-auto mb-4"
-                aria-hidden="true"
-              />
-              <h2 className="font-display text-lg font-semibold mb-2">
-                Something went wrong
-              </h2>
+              <AlertTriangle className="w-10 h-10 text-red-400 mx-auto mb-4" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold mb-2">Something went wrong</h2>
               <p className="text-white/55 text-sm mb-6">{error}</p>
               <button
                 type="button"
@@ -190,7 +183,6 @@ export default function DashboardPage() {
               exit={{ opacity: 0 }}
               className="space-y-4"
             >
-              {/* Row 1 */}
               <div className="grid md:grid-cols-3 gap-4">
                 <div className="md:col-span-2">
                   <AqiCard data={data} />
@@ -198,29 +190,24 @@ export default function DashboardPage() {
                 <HealthTips aqi={data.aqi} />
               </div>
 
-              {/* Row 2 */}
               <PollutantBreakdown pollutants={pollutantsData} />
 
-              {/* Row 3: Forecast */}
               {forecastList.length > 0 && (
                 <section aria-label="7-Day Air Quality Forecast">
-                  <h2 className="font-display text-lg font-semibold mb-3">
-                    7-Day Forecast
-                  </h2>
+                  <h2 className="font-display text-lg font-semibold mb-3">7-Day Forecast</h2>
                   <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
                     {forecastList.slice(0, 7).map((day, i) => {
                       const val = day.avg ?? day.aqi ?? 0;
+                      const label = day.day ?? `Day ${i + 1}`;
                       return (
                         <motion.div
-                          key={day.day || i}
+                          key={label}
                           initial={{ opacity: 0, y: 12 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.05 * i }}
                           className="glass-card p-4 text-center"
                         >
-                          <span className="text-xs text-white/50">
-                            {day.day ?? `Day ${i + 1}`}
-                          </span>
+                          <span className="text-xs text-white/55">{label}</span>
                           <div
                             className={cn(
                               'text-2xl font-display font-bold mt-1',
@@ -229,7 +216,7 @@ export default function DashboardPage() {
                           >
                             {day.avg ?? day.aqi ?? '—'}
                           </div>
-                          <span className="text-xs text-white/40">AQI</span>
+                          <span className="text-xs text-white/45">AQI</span>
                         </motion.div>
                       );
                     })}
@@ -244,14 +231,9 @@ export default function DashboardPage() {
               animate={{ opacity: 1 }}
               className="glass-card p-16 text-center"
             >
-              <Wind
-                className="w-12 h-12 text-white/25 mx-auto mb-4"
-                aria-hidden="true"
-              />
-              <h2 className="font-display text-lg font-semibold mb-2">
-                Search for a city
-              </h2>
-              <p className="text-white/50 text-sm">
+              <Wind className="w-12 h-12 text-white/25 mx-auto mb-4" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold mb-2">Search for a city</h2>
+              <p className="text-white/55 text-sm">
                 Enter a city name or auto-detect your location to view air quality data.
               </p>
             </motion.div>

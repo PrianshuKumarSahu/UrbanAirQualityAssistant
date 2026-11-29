@@ -6,16 +6,13 @@
 // ============================================================================
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
-
-// ---------------------------------------------------------------------------
-// Singleton Gemini client
-// ---------------------------------------------------------------------------
+import { getErrorMessage } from '@/lib/utils';
 
 const API_KEY = process.env.GEMINI_API_KEY;
 
 if (!API_KEY) {
   console.warn(
-    '[BreatheSafe] GEMINI_API_KEY is not set. AI features will be unavailable.'
+    '[BreatheSafe] GEMINI_API_KEY is not set. AI features will fall back to resilient local guidance.'
   );
 }
 
@@ -41,8 +38,7 @@ Guidelines:
 - Use clear, non-technical language while being scientifically accurate.
 - Prioritise safety — when AQI is dangerous, lead with urgent protective measures.
 - Format your response in **Markdown** with clear headings and bullet points.
-- Keep responses concise but thorough (300-500 words).
-- Include relevant emoji to make the content more engaging and scannable.`;
+- Keep responses concise but thorough (300-500 words).`;
 
 const DAILY_ROUTINE_PROMPT = `You are BreatheSafe AI — a sustainable lifestyle planner.
 
@@ -75,7 +71,28 @@ Format the response as a valid **JSON array** of objects with keys: category, cu
 Return ONLY the JSON array — no markdown fences, no commentary.`;
 
 // ---------------------------------------------------------------------------
-// Exported functions
+// Shared generation helper
+// ---------------------------------------------------------------------------
+
+interface GeminiGenerationConfig {
+  maxOutputTokens: number;
+  temperature: number;
+}
+
+async function runGeminiPrompt(
+  prompt: string,
+  config: GeminiGenerationConfig
+): Promise<string> {
+  const model = genAI.getGenerativeModel({ model: MODEL_NAME });
+  const result = await model.generateContent({
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: config,
+  });
+  return result.response.text();
+}
+
+// ---------------------------------------------------------------------------
+// Exported domain functions
 // ---------------------------------------------------------------------------
 
 export interface AirQualityAdviceParams {
@@ -92,14 +109,11 @@ export interface AirQualityAdviceParams {
 
 /**
  * Generates personalised air quality health advice using Gemini.
- * Returns a markdown-formatted string with actionable recommendations.
  */
 export async function generateAirQualityAdvice(
   params: AirQualityAdviceParams
 ): Promise<string> {
   try {
-    const model = genAI.getGenerativeModel({ model: MODEL_NAME });
-
     const userContext = [
       `Current AQI: ${params.aqi}`,
       `Location: ${params.location}`,
@@ -113,27 +127,12 @@ export async function generateAirQualityAdvice(
       .filter(Boolean)
       .join('\n');
 
-    const result = await model.generateContent({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `${AIR_QUALITY_ADVISOR_PROMPT}\n\n--- Context ---\n${userContext}\n\nProvide personalised air quality advice for this user.`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        maxOutputTokens: 1024,
-        temperature: 0.7,
-      },
-    });
-
-    const response = result.response;
-    return response.text();
-  } catch (error) {
-    console.error('[BreatheSafe] Gemini advice generation failed:', error);
+    return await runGeminiPrompt(
+      `${AIR_QUALITY_ADVISOR_PROMPT}\n\n--- Context ---\n${userContext}\n\nProvide personalised air quality advice for this user.`,
+      { maxOutputTokens: 1024, temperature: 0.7 }
+    );
+  } catch (error: unknown) {
+    console.error('[BreatheSafe] Gemini advice generation failed:', getErrorMessage(error));
     return '⚠️ Unable to generate personalised advice at this time. Please check your AQI reading and take standard precautions based on the air quality level shown.';
   }
 }
@@ -145,41 +144,24 @@ export interface DailyRoutineParams {
 }
 
 /**
- * Generates a low-emission daily routine schedule.
- * Returns the raw text (expected JSON) from Gemini.
+ * Generates a low-emission daily routine schedule using Gemini.
  */
 export async function generateDailyRoutine(
   params: DailyRoutineParams
 ): Promise<string> {
   try {
-    const model = genAI.getGenerativeModel({ model: MODEL_NAME });
-
     const userContext = [
       `Current AQI: ${params.aqi}`,
       `Location: ${params.location}`,
       `User preferences: ${params.preferences.join(', ')}`,
     ].join('\n');
 
-    const result = await model.generateContent({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `${DAILY_ROUTINE_PROMPT}\n\n--- Context ---\n${userContext}\n\nGenerate an optimised daily routine.`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        maxOutputTokens: 2048,
-        temperature: 0.6,
-      },
-    });
-
-    return result.response.text();
-  } catch (error) {
-    console.error('[BreatheSafe] Daily routine generation failed:', error);
+    return await runGeminiPrompt(
+      `${DAILY_ROUTINE_PROMPT}\n\n--- Context ---\n${userContext}\n\nGenerate an optimised daily routine.`,
+      { maxOutputTokens: 2048, temperature: 0.6 }
+    );
+  } catch (error: unknown) {
+    console.error('[BreatheSafe] Daily routine generation failed:', getErrorMessage(error));
     return '[]';
   }
 }
@@ -191,39 +173,23 @@ export interface ImpactAnalysisParams {
 
 /**
  * Analyses the environmental impact of switching from current habits
- * to proposed lifestyle changes. Returns raw text (expected JSON).
+ * to proposed lifestyle changes using Gemini.
  */
 export async function generateImpactAnalysis(
   params: ImpactAnalysisParams
 ): Promise<string> {
   try {
-    const model = genAI.getGenerativeModel({ model: MODEL_NAME });
-
     const userContext = [
       `Current habits:\n${params.currentHabits.map((h) => `- ${h}`).join('\n')}`,
       `Proposed changes:\n${params.proposedChanges.map((c) => `- ${c}`).join('\n')}`,
     ].join('\n\n');
 
-    const result = await model.generateContent({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `${IMPACT_ANALYSIS_PROMPT}\n\n--- Context ---\n${userContext}\n\nAnalyse the impact of these changes.`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        maxOutputTokens: 2048,
-        temperature: 0.5,
-      },
-    });
-
-    return result.response.text();
-  } catch (error) {
-    console.error('[BreatheSafe] Impact analysis generation failed:', error);
+    return await runGeminiPrompt(
+      `${IMPACT_ANALYSIS_PROMPT}\n\n--- Context ---\n${userContext}\n\nAnalyse the impact of these changes.`,
+      { maxOutputTokens: 2048, temperature: 0.5 }
+    );
+  } catch (error: unknown) {
+    console.error('[BreatheSafe] Impact analysis generation failed:', getErrorMessage(error));
     return '[]';
   }
 }
